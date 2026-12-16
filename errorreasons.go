@@ -28,6 +28,8 @@ const (
 	ErrorReasonAuthStrengthRequired          ErrorReason = 46
 	ErrorReasonAuthStrengthInsufficient      ErrorReason = 47
 	ErrorReasonChallengeTooSoon              ErrorReason = 48
+	ErrorReasonAnswerModeMismatch            ErrorReason = 49
+	ErrorReasonNoOfflineDeviceForUser        ErrorReason = 50
 	ErrorReasonTOTPNotEnrolled               ErrorReason = 60
 	ErrorReasonTOTPSecretKeyUnavailable      ErrorReason = 61
 	ErrorReasonTOTPLocked                    ErrorReason = 62
@@ -67,6 +69,8 @@ var errorReasonNames = map[ErrorReason]string{
 	ErrorReasonAuthStrengthRequired:          "AUTH_STRENGTH_REQUIRED",
 	ErrorReasonAuthStrengthInsufficient:      "AUTH_STRENGTH_INSUFFICIENT",
 	ErrorReasonChallengeTooSoon:              "CHALLENGE_TOO_SOON",
+	ErrorReasonAnswerModeMismatch:            "ANSWER_MODE_MISMATCH",
+	ErrorReasonNoOfflineDeviceForUser:        "NO_OFFLINE_DEVICE_FOR_USER",
 	ErrorReasonTOTPNotEnrolled:               "TOTP_NOT_ENROLLED",
 	ErrorReasonTOTPSecretKeyUnavailable:      "TOTP_SECRET_KEY_UNAVAILABLE",
 	ErrorReasonTOTPLocked:                    "TOTP_LOCKED",
@@ -89,7 +93,7 @@ var errorReasonNames = map[ErrorReason]string{
 }
 
 // String returns the reason's name, such as "USER_NOT_FOUND", or
-// "UNKNOWN_<n>" for a reason newer than this SDK.
+// "UNKNOWN_<n>" for a reason that this SDK does not name.
 func (r ErrorReason) String() string {
 	if name, ok := errorReasonNames[r]; ok {
 		return name

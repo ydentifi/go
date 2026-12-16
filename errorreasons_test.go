@@ -49,7 +49,7 @@ var errorReasonNames = map[ErrorReason]string{
 	b.WriteString(`}
 
 // String returns the reason's name, such as "USER_NOT_FOUND", or
-// "UNKNOWN_<n>" for a reason newer than this SDK.
+// "UNKNOWN_<n>" for a reason that this SDK does not name.
 func (r ErrorReason) String() string {
 	if name, ok := errorReasonNames[r]; ok {
 		return name

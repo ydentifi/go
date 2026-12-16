@@ -7,8 +7,8 @@ import (
 )
 
 // ListDevicesForUser returns a user's devices in every status: active,
-// inactive and banned. Each carries the permanent ID of its phone, which is
-// the same under every relying party and every deployment.
+// inactive and banned. Each carries the permanent ID of its phone for the
+// user, which differs for every user, relying party and deployment.
 func (c *Client) ListDevicesForUser(ctx context.Context, opaqueID string) ([]*Device, error) {
 	if err := checkUTF8("opaqueID", opaqueID); err != nil {
 		return nil, err
@@ -37,10 +37,10 @@ func (c *Client) RevokeDevice(ctx context.Context, opaqueID, deviceID string) er
 	return nil
 }
 
-// BanDevice bans the phone of one of a user's devices from the calling
-// relying party, by its permanent ID, and returns the number of active
-// devices on that phone moved to banned: zero or one. The user's TOTP
-// secret is not replaced.
+// BanDevice bans the phone of one of a user's devices for the user, by its
+// permanent ID, and returns the number of the user's active devices on that
+// phone moved to banned: zero or one. A ban reaches no other user. The
+// user's TOTP secret is not replaced.
 func (c *Client) BanDevice(ctx context.Context, opaqueID, deviceID, reason string) (int32, error) {
 	if err := checkUTF8("opaqueID", opaqueID); err != nil {
 		return 0, err
@@ -73,10 +73,10 @@ type UnbanDeviceRequest struct {
 	PermanentID string
 }
 
-// UnbanDevice lifts a ban of the calling relying party on a phone. The
-// banned devices of that phone move to inactive, not to active. Lifting a
-// ban that does not exist succeeds and changes nothing. The request is sent
-// as given: with both IDs set, or neither, the server refuses it.
+// UnbanDevice lifts the user's ban on a phone. The user's banned devices on
+// that phone move to inactive, not to active. Lifting a ban that does not
+// exist succeeds and changes nothing. The request is sent as given: with
+// both IDs set, or neither, the server refuses it.
 func (c *Client) UnbanDevice(ctx context.Context, req UnbanDeviceRequest) error {
 	if err := checkUTF8("OpaqueID", req.OpaqueID); err != nil {
 		return err

@@ -18,7 +18,8 @@ var (
 	challengeStatusNames     = []string{"UNSPECIFIED", "PENDING", "DELIVERED", "APPROVED", "DENIED", "EXPIRED", "SUPERSEDED", "DISMISSED", "REJECTED"}
 	challengeExpressionNames = []string{"UNSPECIFIED", "APPROVED", "DECLINED", "DISMISSED"}
 	declineReasonNames       = []string{"UNSPECIFIED", "NOT_ME", "SECURITY_CONCERN", "WRONG_DETAILS", "CANCELLED"}
-	verificationFailureNames = []string{"UNSPECIFIED", "LOCATION_MISMATCH", "WRONG_MATCH_CODE"}
+	verificationFailureNames = []string{"UNSPECIFIED", "LOCATION_MISMATCH", "WRONG_MATCH_CODE", "WRONG_OFFLINE_ANSWER"}
+	answerModeNames          = []string{"UNSPECIFIED", "OFFLINE"}
 	authStrengthNames        = []string{"UNSPECIFIED", "DEVICE_ACCESS", "BIOMETRIC"}
 	locationBucketNames      = []string{"UNSPECIFIED", "WITHIN_RADIUS", "NEAR", "FAR", "UNAVAILABLE", "DENIED_BY_USER"}
 	locationAccuracyNames    = []string{"UNSPECIFIED", "HIGH", "MEDIUM", "LOW"}
@@ -45,6 +46,9 @@ func (r DeclineReason) String() string { return enumName(declineReasonNames, int
 
 // String returns the failure's name, such as "LOCATION_MISMATCH".
 func (f VerificationFailure) String() string { return enumName(verificationFailureNames, int32(f)) }
+
+// String returns the mode's name, such as "OFFLINE".
+func (m AnswerMode) String() string { return enumName(answerModeNames, int32(m)) }
 
 // String returns the strength's name, such as "BIOMETRIC".
 func (s AuthStrength) String() string { return enumName(authStrengthNames, int32(s)) }

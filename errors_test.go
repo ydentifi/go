@@ -3,10 +3,12 @@ package ydentifi
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
 	identitypb "github.com/ydentifi/go/internal/ydfi-proto-go/identity"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/wrapperspb"
@@ -28,25 +30,22 @@ func TestStatusErrorMessage(t *testing.T) {
 // status message. One the server refuses with a reason gets no hint.
 func TestAnUnavailableErrorWithNoReasonPointsAtTheHandshake(t *testing.T) {
 	transport := "connection error: desc = \"transport: Error while dialing: dial tcp [fdc4::254]:50057: connect: network is unreachable\""
-	err := mapErr(status.Error(codes.Unavailable, transport))
-	var se *StatusError
-	if !errors.As(err, &se) || se.Message != transport {
-		t.Fatalf("mapErr = %#v; want a *StatusError with the status message", err)
+	se := statusError(codes.Unavailable, transport, nil)
+	if se.Message != transport {
+		t.Fatalf("Message = %q; want the status message", se.Message)
 	}
-	if want := "ydentifi: " + transport + unavailableHint; err.Error() != want {
-		t.Fatalf("Error() = %q, want %q", err.Error(), want)
+	if want := "ydentifi: " + transport + unavailableHint; se.Error() != want {
+		t.Fatalf("Error() = %q, want %q", se.Error(), want)
 	}
-	st, err := status.New(codes.Unavailable, "server unavailable").WithDetails(&identitypb.ErrorDetail{Reason: identitypb.ErrorReason_SERVER_UNAVAILABLE})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := mapErr(st.Err()).Error(); strings.Contains(got, "TLS handshake") {
+	refused := statusError(codes.Unavailable, "server unavailable", []any{&identitypb.ErrorDetail{Reason: identitypb.ErrorReason_SERVER_UNAVAILABLE}})
+	if got := refused.Error(); strings.Contains(got, "TLS handshake") {
 		t.Fatalf("Error() = %q; a refusal with a reason gets no hint", got)
 	}
 }
 
-// SDK-070: every code the server sends has its kind, the sentinel of the
-// code; any other code has none.
+// Every code that the server sends has its kind, the sentinel of the
+// code; any other code has none. No status matches the local refusal of an
+// offline answer, though the code InvalidArgument matches its parent kind.
 func TestSDK070_EachCodeUnwrapsToItsKind(t *testing.T) {
 	sentinels := map[codes.Code]error{
 		codes.NotFound:           ErrNotFound,
@@ -61,6 +60,7 @@ func TestSDK070_EachCodeUnwrapsToItsKind(t *testing.T) {
 		codes.Aborted:            ErrAborted,
 		codes.DeadlineExceeded:   ErrDeadlineExceeded,
 		codes.Canceled:           ErrCanceled,
+		codes.Unimplemented:      ErrUnimplemented,
 	}
 	for code := codes.OK; code <= codes.Unauthenticated; code++ {
 		se := &StatusError{Code: code}
@@ -71,10 +71,16 @@ func TestSDK070_EachCodeUnwrapsToItsKind(t *testing.T) {
 		if want != nil && !errors.Is(se, want) {
 			t.Errorf("%v: errors.Is(err, %v) = false", code, want)
 		}
+		if errors.Is(se, ErrMalformedOfflineAnswer) {
+			t.Errorf("%v: a status matches ErrMalformedOfflineAnswer", code)
+		}
+	}
+	if !errors.Is(ErrMalformedOfflineAnswer, ErrInvalidArgument) {
+		t.Error("ErrMalformedOfflineAnswer does not match ErrInvalidArgument")
 	}
 }
 
-// SDK-070: a reason narrows the kind only under the code it belongs with,
+// A reason narrows the kind only under the code it belongs with,
 // and the narrowed kind also matches its parent kind; the context errors
 // match their codes.
 func TestSDK070_AReasonNarrowsTheKindUnderItsCodeOnly(t *testing.T) {
@@ -149,21 +155,35 @@ func TestChallengeStatusIsTerminal(t *testing.T) {
 	}
 }
 
-// SDK-074: an answer newer than the SDK keeps the kind of its code, its
-// reason as a number and its fields; a code the SDK does not know matches no
-// kind; the first ErrorDetail is read wherever it stands among the details.
+// An answer with a reason that the SDK does not name keeps the kind of its
+// code, its reason as a number and its fields; the first ErrorDetail is read
+// wherever it stands among the details.
 func TestSDK074_AnAnswerNewerThanTheSDK(t *testing.T) {
 	trace := strings.Repeat("ab", 16)
 	detail := &identitypb.ErrorDetail{Reason: 9999, TraceId: trace, Field: "opaque_id", Subject: "s"}
-	answer := func(code codes.Code, other bool) *StatusError {
-		t.Helper()
-		st := status.New(code, "refused")
-		var err error
+	for _, other := range []bool{false, true} {
+		details := []any{detail}
 		if other {
-			st, err = st.WithDetails(wrapperspb.String("newer"), detail)
-		} else {
-			st, err = st.WithDetails(detail)
+			details = []any{wrapperspb.String("newer"), detail}
 		}
+		se := statusError(codes.FailedPrecondition, "refused", details)
+		if !errors.Is(se, ErrFailedPrecondition) || errors.Is(se, ErrDeviceLimitReached) || errors.Is(se, ErrTOTPLocked) {
+			t.Errorf("other detail first %v: want ErrFailedPrecondition and no narrowed kind", other)
+		}
+		if se.Reason != 9999 || se.Reason.String() != "UNKNOWN_9999" || se.TraceID != trace || se.Field != "opaque_id" || se.Subject != "s" {
+			t.Errorf("other detail first %v: reason %v (%d), trace %q, field %q, subject %q", other, se.Reason, int(se.Reason), se.TraceID, se.Field, se.Subject)
+		}
+	}
+}
+
+// A code the SDK does not know matches no kind, and the answer keeps its
+// code, its reason and its trace ID.
+func TestSDK074_ACodeTheSDKDoesNotKnow(t *testing.T) {
+	trace := strings.Repeat("ab", 16)
+	detail := &identitypb.ErrorDetail{Reason: 9999, TraceId: trace, Field: "opaque_id", Subject: "s"}
+	answer := func(code codes.Code) *StatusError {
+		t.Helper()
+		st, err := status.New(code, "refused").WithDetails(detail)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,23 +193,16 @@ func TestSDK074_AnAnswerNewerThanTheSDK(t *testing.T) {
 		}
 		return se
 	}
-	for _, other := range []bool{false, true} {
-		se := answer(codes.FailedPrecondition, other)
-		if !errors.Is(se, ErrFailedPrecondition) || errors.Is(se, ErrDeviceLimitReached) || errors.Is(se, ErrTOTPLocked) {
-			t.Errorf("other detail first %v: want ErrFailedPrecondition and no narrowed kind", other)
-		}
-		if se.Reason != 9999 || se.Reason.String() != "UNKNOWN_9999" || se.TraceID != trace || se.Field != "opaque_id" || se.Subject != "s" {
-			t.Errorf("other detail first %v: reason %v (%d), trace %q, field %q, subject %q", other, se.Reason, int(se.Reason), se.TraceID, se.Field, se.Subject)
-		}
-	}
-	se := answer(codes.Code(42), false)
+	se := answer(codes.Code(42))
 	if se.Unwrap() != nil || se.Code != codes.Code(42) || se.Reason != 9999 || se.TraceID != trace {
 		t.Errorf("code 42: Unwrap %v, code %v, reason %d, trace %q", se.Unwrap(), se.Code, int(se.Reason), se.TraceID)
 	}
 }
 
-// SDK-075: each answer that carries a time, with one time field that is
-// not RFC 3339, and then with every time the server may leave empty, empty.
+// Each answer that carries a time, with one time field that is
+// not RFC 3339, and then with each time field empty: an empty time that the
+// server always sets is refused, and one that it may leave empty is the
+// zero time.
 func TestSDK075_AnAnswerTheSDKCannotRead(t *testing.T) {
 	const good, bad = "2026-11-18T12:00:00Z", "yesterday"
 	// Strings that are not RFC 3339 times: a word, and the forms a lenient
@@ -201,13 +214,16 @@ func TestSDK075_AnAnswerTheSDKCannotRead(t *testing.T) {
 		}
 		return good
 	}
+	// always is whether the server always sets the field: it always sets
+	// eight of them and may leave four empty.
 	type answerCase struct {
 		answer, field string
+		always        bool
 		convert       func(field, s string) (any, error)
 	}
 	var cases []answerCase
 	for _, f := range []string{"created_at", "last_authenticated_at", "last_activity_at"} {
-		cases = append(cases, answerCase{"user", f, func(field, s string) (any, error) {
+		cases = append(cases, answerCase{"user", f, f == "created_at", func(field, s string) (any, error) {
 			return convertUser(&identitypb.GetUserResponse{
 				CreatedAt:           pick(field, "created_at", s),
 				LastAuthenticatedAt: pick(field, "last_authenticated_at", s),
@@ -216,7 +232,7 @@ func TestSDK075_AnAnswerTheSDKCannotRead(t *testing.T) {
 		}})
 	}
 	for _, f := range []string{"created_at", "last_authenticated_at"} {
-		cases = append(cases, answerCase{"device", f, func(field, s string) (any, error) {
+		cases = append(cases, answerCase{"device", f, f == "created_at", func(field, s string) (any, error) {
 			return convertDevice(&identitypb.DeviceSummary{
 				CreatedAt:           pick(field, "created_at", s),
 				LastAuthenticatedAt: pick(field, "last_authenticated_at", s),
@@ -224,7 +240,7 @@ func TestSDK075_AnAnswerTheSDKCannotRead(t *testing.T) {
 		}})
 	}
 	for _, f := range []string{"issued_at", "expires_at", "delivered_at"} {
-		cases = append(cases, answerCase{"active challenge", f, func(field, s string) (any, error) {
+		cases = append(cases, answerCase{"active challenge", f, f != "delivered_at", func(field, s string) (any, error) {
 			return convertActiveChallenge(&identitypb.ActiveChallengeSummary{
 				IssuedAt:    pick(field, "issued_at", s),
 				ExpiresAt:   pick(field, "expires_at", s),
@@ -233,22 +249,26 @@ func TestSDK075_AnAnswerTheSDKCannotRead(t *testing.T) {
 		}})
 	}
 	cases = append(cases, []answerCase{
-		{"challenge", "expires_at", func(_, s string) (any, error) {
-			return convertChallenge(&identitypb.IssueAuthChallengeResponse{ExpiresAt: s})
+		{"challenge", "expires_at", true, func(_, s string) (any, error) {
+			return convertChallenge(&identitypb.IssueAuthChallengeResponse{ExpiresAt: s}, AnswerModeUnspecified)
 		}},
-		{"wait-stream frame", "emitted_at", func(_, s string) (any, error) {
+		{"wait-stream frame", "emitted_at", true, func(_, s string) (any, error) {
 			return convertChallengeFrame(&identitypb.AwaitChallengeFrame{EmittedAt: s})
 		}},
-		{"enrollment invite", "expires_at", func(_, s string) (any, error) {
+		{"enrollment invite", "expires_at", true, func(_, s string) (any, error) {
 			return convertEnrollmentInvite(&identitypb.IssueEnrollmentInviteResponse{ExpiresAt: s})
 		}},
-		{"recovery invite", "expires_at", func(_, s string) (any, error) {
+		{"recovery invite", "expires_at", true, func(_, s string) (any, error) {
 			return convertRecoveryInvite(&identitypb.IssueRecoveryInviteResponse{ExpiresAt: s})
 		}},
 	}...)
 
 	for _, c := range cases {
-		for _, s := range notTimes {
+		texts := notTimes
+		if c.always {
+			texts = append([]string{""}, notTimes...)
+		}
+		for _, s := range texts {
 			_, err := c.convert(c.field, s)
 			var se *StatusError
 			switch {
@@ -263,12 +283,23 @@ func TestSDK075_AnAnswerTheSDKCannotRead(t *testing.T) {
 		if _, err := c.convert(c.field, good); err != nil {
 			t.Errorf("%s, %s %q: %v", c.answer, c.field, good, err)
 		}
+		if _, err := c.convert(c.field, ""); !c.always && err != nil {
+			t.Errorf("%s, %s empty: %v; want the zero time", c.answer, c.field, err)
+		}
 	}
 
-	// Two times that do not parse: the first is named.
+	// Two times that cannot be read, empty or not RFC 3339: the first is named.
 	_, err := convertUser(&identitypb.GetUserResponse{CreatedAt: bad, LastActivityAt: bad})
 	if err == nil || !strings.Contains(err.Error(), "created_at") || strings.Contains(err.Error(), "last_activity_at") {
 		t.Errorf("two bad times: %v; want created_at named alone", err)
+	}
+	_, err = convertActiveChallenge(&identitypb.ActiveChallengeSummary{ExpiresAt: bad})
+	if err == nil || !strings.Contains(err.Error(), "issued_at") || strings.Contains(err.Error(), "expires_at") {
+		t.Errorf("an empty issued_at and a bad expires_at: %v; want issued_at named alone", err)
+	}
+	_, err = convertActiveChallenge(&identitypb.ActiveChallengeSummary{IssuedAt: bad})
+	if err == nil || !strings.Contains(err.Error(), "issued_at") || strings.Contains(err.Error(), "expires_at") {
+		t.Errorf("a bad issued_at and an empty expires_at: %v; want issued_at named alone", err)
 	}
 
 	// The times the server may leave empty are the zero time.
@@ -280,9 +311,10 @@ func TestSDK075_AnAnswerTheSDKCannotRead(t *testing.T) {
 	if err != nil || !d.LastAuthenticatedAt.IsZero() {
 		t.Errorf("device with an empty time: %+v, %v", d, err)
 	}
+	// The server always sets emitted_at, so a frame without it is refused.
 	f, err := convertChallengeFrame(&identitypb.AwaitChallengeFrame{})
-	if err != nil || !f.EmittedAt.IsZero() {
-		t.Errorf("frame with an empty time: %+v, %v", f, err)
+	if f != nil || !errors.Is(err, ErrMalformedResponse) || !strings.Contains(err.Error(), "emitted_at") {
+		t.Errorf("frame with an empty time: %+v, %v; want ErrMalformedResponse naming emitted_at", f, err)
 	}
 	a, err := convertActiveChallenge(&identitypb.ActiveChallengeSummary{IssuedAt: good, ExpiresAt: good})
 	if err != nil || !a.DeliveredAt.IsZero() {
@@ -298,4 +330,114 @@ func TestSDK075_AnAnswerTheSDKCannotRead(t *testing.T) {
 	if err != nil || len(devices) != 2 {
 		t.Errorf("list of two devices: %v, %v", devices, err)
 	}
+}
+
+// A frame's location result keeps its bucket and its accuracy.
+func TestAFrameKeepsItsLocationResult(t *testing.T) {
+	r, err := convertChallengeFrame(&identitypb.AwaitChallengeFrame{
+		Status:         identitypb.AuthChallengeStatus_AUTH_CHALLENGE_STATUS_APPROVED,
+		EmittedAt:      "2026-11-18T12:00:00Z",
+		LocationResult: &identitypb.LocationResult{Bucket: identitypb.LocationBucket_LOCATION_BUCKET_NEAR, Accuracy: identitypb.LocationAccuracy_LOCATION_ACCURACY_MEDIUM},
+	})
+	if err != nil || r.Status != ChallengeStatusApproved || r.LocationResult == nil ||
+		*r.LocationResult != (LocationResult{Bucket: LocationBucketNear, Accuracy: LocationAccuracyMedium}) {
+		t.Errorf("frame with a location result: %+v, %v", r, err)
+	}
+}
+
+// itemsAnswered stands in for the server's answer to ExportUsers and
+// AwaitChallenge with the pages or frames it holds, and records the context
+// of the call. The server never sends an item the SDK cannot read, so the
+// answer is made here.
+type itemsAnswered struct {
+	identitypb.IdentityServiceClient
+	pages  []*identitypb.ExportUsersResponse
+	frames []*identitypb.AwaitChallengeFrame
+	ctx    context.Context
+}
+
+func (s *itemsAnswered) ExportUsers(ctx context.Context, _ *identitypb.ExportUsersRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[identitypb.ExportUsersResponse], error) {
+	s.ctx = ctx
+	return &answeredStream[identitypb.ExportUsersResponse]{items: s.pages}, nil
+}
+
+func (s *itemsAnswered) AwaitChallenge(ctx context.Context, _ *identitypb.AwaitChallengeRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[identitypb.AwaitChallengeFrame], error) {
+	s.ctx = ctx
+	return &answeredStream[identitypb.AwaitChallengeFrame]{items: s.frames}, nil
+}
+
+type answeredStream[T any] struct {
+	grpc.ClientStream
+	items []*T
+}
+
+func (s *answeredStream[T]) Recv() (*T, error) {
+	if len(s.items) == 0 {
+		return nil, io.EOF
+	}
+	item := s.items[0]
+	s.items = s.items[1:]
+	return item, nil
+}
+
+// An item of a stream that cannot be read ends the sequence with one
+// ErrMalformedResponse, after the items before it, the earlier users of the
+// same page included, and the call is cancelled (SDK-STR-007).
+func TestSDKSTR007_AStreamEndsAtAnItemItCannotRead(t *testing.T) {
+	const good, bad = "2026-11-18T12:00:00Z", "yesterday"
+	type yielded struct {
+		item string
+		err  error
+	}
+	check := func(name string, svc *itemsAnswered, got []yielded, want []string) {
+		t.Helper()
+		if len(got) != len(want)+1 {
+			t.Fatalf("%s: %d elements %+v; want %v and then the error", name, len(got), got, want)
+		}
+		for i, w := range want {
+			if got[i].err != nil || got[i].item != w {
+				t.Errorf("%s: element %d is %+v; want %q", name, i, got[i], w)
+			}
+		}
+		last := got[len(want)]
+		var se *StatusError
+		if !errors.Is(last.err, ErrMalformedResponse) || errors.As(last.err, &se) || !strings.Contains(last.err.Error(), "created_at") && !strings.Contains(last.err.Error(), "emitted_at") {
+			t.Errorf("%s: last element %v; want ErrMalformedResponse naming the time", name, last.err)
+		}
+		if !errors.Is(svc.ctx.Err(), context.Canceled) {
+			t.Errorf("%s: the call's context is %v; want it cancelled", name, svc.ctx.Err())
+		}
+	}
+
+	users := &itemsAnswered{pages: []*identitypb.ExportUsersResponse{
+		{Users: []*identitypb.GetUserResponse{{OpaqueId: "u1", CreatedAt: good}}},
+		{Users: []*identitypb.GetUserResponse{{OpaqueId: "u2", CreatedAt: good}, {OpaqueId: "u3", CreatedAt: bad}, {OpaqueId: "u4", CreatedAt: good}}},
+		{Users: []*identitypb.GetUserResponse{{OpaqueId: "u5", CreatedAt: good}}},
+	}}
+	c := &Client{svc: users, closing: context.Background()}
+	var got []yielded
+	for u, err := range c.ExportUsers(context.Background(), "") {
+		if err != nil {
+			got = append(got, yielded{err: err})
+			continue
+		}
+		got = append(got, yielded{item: u.OpaqueID})
+	}
+	check("ExportUsers", users, got, []string{"u1", "u2"})
+
+	frames := &itemsAnswered{frames: []*identitypb.AwaitChallengeFrame{
+		{Status: identitypb.AuthChallengeStatus_AUTH_CHALLENGE_STATUS_PENDING, EmittedAt: good},
+		{Status: identitypb.AuthChallengeStatus_AUTH_CHALLENGE_STATUS_APPROVED, EmittedAt: bad},
+		{Status: identitypb.AuthChallengeStatus_AUTH_CHALLENGE_STATUS_EXPIRED, EmittedAt: good},
+	}}
+	c = &Client{svc: frames, closing: context.Background()}
+	got = nil
+	for r, err := range c.AwaitChallenge(context.Background(), "ch") {
+		if err != nil {
+			got = append(got, yielded{err: err})
+			continue
+		}
+		got = append(got, yielded{item: r.Status.String()})
+	}
+	check("AwaitChallenge", frames, got, []string{ChallengeStatusPending.String()})
 }

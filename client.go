@@ -15,9 +15,10 @@
 // code, the server's reason and the other details of the status. Each code
 // that the server sends matches a sentinel error through errors.Is, and some
 // reasons match a sentinel of their own. An invalid configuration matches
-// ErrConfiguration, and a string argument that is not valid UTF-8, or a TTL
-// below zero or of 2^32 seconds or more, matches ErrInvalidArgument; none
-// of these is a *StatusError.
+// ErrConfiguration; a string argument that is not valid UTF-8, or a TTL
+// below zero or of 2^32 seconds or more, matches ErrInvalidArgument; and an
+// offline answer of the wrong form matches ErrMalformedOfflineAnswer, which
+// also matches ErrInvalidArgument. None of these is a *StatusError.
 //
 // # Concurrency
 //
@@ -27,6 +28,7 @@
 package ydentifi
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -39,6 +41,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,7 +56,7 @@ import (
 
 // Version is the semantic version of this SDK release. The client sends it
 // in its default User-Agent.
-const Version = "0.1.6"
+const Version = "0.2.0"
 
 // Client is a client of the Ydentifi relying-party API. It is safe for
 // concurrent use by multiple goroutines and is closed with Close.
@@ -72,6 +75,14 @@ type Client struct {
 	cert              atomic.Pointer[tls.Certificate]
 	refused           atomic.Pointer[string]
 	logger            *slog.Logger
+
+	// closing is cancelled when Close begins, before the connection is
+	// closed. The context of every call is derived from it by callContext,
+	// so that a call in flight ends at once: grpc-go ends the calls on a
+	// connection it closes only once the HTTP/2 GOAWAY frame is written,
+	// which can take up to 5 seconds when the network blocks it.
+	closing     context.Context
+	cancelCalls context.CancelFunc
 
 	// closeOnce closes the connection once; closeErr is the result that
 	// every Close returns.
@@ -137,7 +148,56 @@ func New(opts ...Option) (*Client, error) {
 	if c.logger == nil {
 		c.logger = slog.Default()
 	}
-	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, ServerName: name}
+	tlsCfg, err := c.tlsConfig(&cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	userAgent := cfg.userAgent
+	if strings.ContainsFunc(userAgent, func(r rune) bool { return r < 0x20 || r > 0x7e }) {
+		return nil, configErr("the user agent %q holds a character outside U+0020 to U+007E", userAgent)
+	}
+	if userAgent == "" {
+		userAgent = "ydentifi-go/" + Version
+	}
+	dialOpts := append([]grpc.DialOption{}, cfg.dialOptions...)
+	dialOpts = append(dialOpts,
+		grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)),
+		// The verification name is the :authority of every call, and so the
+		// name the server's certificate is verified against.
+		grpc.WithAuthority(authority(name)),
+		grpc.WithUserAgent(userAgent),
+		// A service config from name resolution, such as a DNS TXT record,
+		// could set a retry policy, and the client would send a call again on
+		// its own. One given with grpc.WithDefaultServiceConfig still applies.
+		grpc.WithDisableServiceConfig(),
+	)
+	if cfg.keepalive != nil {
+		dialOpts = append(dialOpts, grpc.WithKeepaliveParams(*cfg.keepalive))
+	}
+	// The interceptor is the last of the chain, next to the call itself, so
+	// that it also ends a call that an interceptor of the caller makes again.
+	c.closing, c.cancelCalls = context.WithCancel(context.Background())
+	dialOpts = append(dialOpts, grpc.WithChainUnaryInterceptor(c.endOnClose))
+	// The dns scheme makes the whole address a host and port, so an address
+	// such as unix:443 never selects another gRPC resolver.
+	c.conn, err = grpc.NewClient("dns:///"+cfg.addr, dialOpts...)
+	if err != nil {
+		return nil, configErr("%v", err)
+	}
+	c.svc = identitypb.NewIdentityServiceClient(c.conn)
+	return c, nil
+}
+
+// tlsConfig returns the client's TLS configuration: TLS 1.3 at least, the
+// relying party's certificate, and the server verified through the
+// deployment's CA bundle alone and then by verifyServerIdentity. ServerName
+// is left empty: gRPC sets it at each handshake from the authority given by
+// grpc.WithAuthority, and refuses an authority that differs from a
+// ServerName set here.
+func (c *Client) tlsConfig(cfg *config) (*tls.Config, error) {
+	var err error
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13}
 	switch {
 	case cfg.certFile != "":
 		cert, err := readPair(cfg.certFile, cfg.keyFile)
@@ -175,31 +235,7 @@ func New(opts ...Option) (*Client, error) {
 	// some certificate for the host; the server's own certificate says that
 	// it is a server.
 	tlsCfg.VerifyConnection = verifyServerIdentity
-
-	userAgent := cfg.userAgent
-	if userAgent == "" {
-		userAgent = "ydentifi-go/" + Version
-	}
-	dialOpts := append([]grpc.DialOption{}, cfg.dialOptions...)
-	dialOpts = append(dialOpts,
-		grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)),
-		grpc.WithUserAgent(userAgent),
-		// A service config from name resolution, such as a DNS TXT record,
-		// could set a retry policy, and the client would send a call again on
-		// its own. One given with grpc.WithDefaultServiceConfig still applies.
-		grpc.WithDisableServiceConfig(),
-	)
-	if cfg.keepalive != nil {
-		dialOpts = append(dialOpts, grpc.WithKeepaliveParams(*cfg.keepalive))
-	}
-	// The dns scheme makes the whole address a host and port, so an address
-	// such as unix:443 never selects another gRPC resolver.
-	c.conn, err = grpc.NewClient("dns:///"+cfg.addr, dialOpts...)
-	if err != nil {
-		return nil, configErr("%v", err)
-	}
-	c.svc = identitypb.NewIdentityServiceClient(c.conn)
-	return c, nil
+	return tlsCfg, nil
 }
 
 // verifyServerIdentity refuses a server whose certificate does not name it a
@@ -251,13 +287,37 @@ func spiffeChars(s string, upper bool) bool {
 	return true
 }
 
-// Close closes the client's connection. Calls in flight, and calls made
-// after Close, end with ErrCanceled. Close may be called more than once and
-// from several goroutines: the connection is closed once, and every call
-// returns the result of that close.
+// Close closes the client's connection. Calls in flight end at once with
+// ErrCanceled, unless their whole answer has already arrived, and calls
+// made after Close end with ErrCanceled. Close may be called more than once
+// and from several goroutines: the connection is closed once, and every
+// call returns the result of that close.
 func (c *Client) Close() error {
-	c.closeOnce.Do(func() { c.closeErr = c.conn.Close() })
+	c.closeOnce.Do(func() {
+		c.cancelCalls()
+		c.closeErr = c.conn.Close()
+	})
 	return c.closeErr
+}
+
+// callContext returns a context derived from ctx that is also cancelled
+// when Close begins, and the function that releases it.
+func (c *Client) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(c.closing, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
+}
+
+// endOnClose is the unary client interceptor that New installs. It runs
+// each unary call under callContext, so that Close ends a call in flight
+// at once with codes.Canceled.
+func (c *Client) endOnClose(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	ctx, release := c.callContext(ctx)
+	defer release()
+	return invoker(ctx, method, req, reply, cc, opts...)
 }
 
 // clientCertificate is the tls.Config.GetClientCertificate hook of a client
@@ -295,9 +355,9 @@ func (c *Client) clientCertificate(*tls.CertificateRequestInfo) (*tls.Certificat
 // is empty or holds any of / ? # @ or whitespace. It is split into a host
 // and a port in one of three shapes only: [v6]:port, host:port with one
 // colon, or a host with no colon. A port is decimal digits with a value from
-// 1 to 65535. A host that is an IP address requires serverName, which is
-// then the name; for any other host the name is serverName when it is not
-// empty, or else the host in lower case.
+// 1 to 65535. A host that is an IP address requires serverName. A serverName
+// that is not empty is refused unless validServerName accepts it as given,
+// and is then the name; otherwise the name is the host in lower case.
 func verificationName(addr, serverName string) (string, error) {
 	if addr == "" || strings.ContainsAny(addr, "/?#@") || strings.ContainsFunc(addr, unicode.IsSpace) {
 		return "", configErr("the server address %q is not a host with an optional port", addr)
@@ -321,16 +381,58 @@ func verificationName(addr, serverName string) (string, error) {
 	if host == "" || strings.ContainsAny(host, "[]") {
 		return "", configErr("the server address %q names no host", addr)
 	}
-	if _, err := netip.ParseAddr(host); err == nil {
-		if serverName == "" {
-			return "", configErr("the server address %q is an IP address; a server name is required (YDFI_SERVER_NAME or WithServerName)", addr)
+	if _, err := netip.ParseAddr(host); err == nil && serverName == "" {
+		return "", configErr("the server address %q is an IP address; a server name is required (YDFI_SERVER_NAME or WithServerName)", addr)
+	}
+	if serverName != "" {
+		if !validServerName(serverName) {
+			return "", configErr("the server name %q is not a DNS name or an IP address", serverName)
 		}
 		return serverName, nil
 	}
-	if serverName != "" {
-		return serverName, nil
-	}
 	return strings.ToLower(host), nil
+}
+
+// dnsName matches a DNS name of LDH labels: each label of 1 to 63 ASCII
+// letters, digits and hyphens, neither beginning nor ending with a hyphen,
+// separated by single dots and followed by at most one dot. Without the m
+// flag, $ matches at the end of the text only, so the whole text is matched.
+var dnsName = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$`)
+
+// numericLabel matches a label that some resolvers read as part of an IPv4
+// address: all digits, or 0x followed by hexadecimal digits only.
+var numericLabel = regexp.MustCompile(`^(?:[0-9]+|0[xX][0-9A-Fa-f]*)$`)
+
+// validServerName reports whether a server name given by WithServerName or
+// YDFI_SERVER_NAME is one of: a DNS name of at most 253 octets, a trailing
+// dot included, whose last label numericLabel does not match; an IPv4
+// address in dotted-decimal form, without leading zeros; or an IPv6 address
+// without a zone, optionally in brackets. A port, white space and any
+// character outside ASCII are therefore refused.
+func validServerName(name string) bool {
+	if inner, ok := strings.CutPrefix(name, "["); ok {
+		inner, ok = strings.CutSuffix(inner, "]")
+		ip, err := netip.ParseAddr(inner)
+		return ok && err == nil && ip.Is6() && ip.Zone() == ""
+	}
+	if ip, err := netip.ParseAddr(name); err == nil {
+		return ip.Zone() == ""
+	}
+	if len(name) > 253 || !dnsName.MatchString(name) {
+		return false
+	}
+	trimmed := strings.TrimSuffix(name, ".")
+	return !numericLabel.MatchString(trimmed[strings.LastIndexByte(trimmed, '.')+1:])
+}
+
+// authority returns the HTTP/2 :authority of every call for a verification
+// name: the name itself, with an IPv6 address put in brackets. A name given
+// in brackets is returned as given.
+func authority(name string) string {
+	if ip, err := netip.ParseAddr(name); err == nil && ip.Is6() {
+		return "[" + name + "]"
+	}
+	return name
 }
 
 // readPair reads a certificate file and a key file and parses them.

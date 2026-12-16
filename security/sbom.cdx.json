@@ -6,7 +6,7 @@
     "component": {
       "type": "library",
       "name": "github.com/ydentifi/go",
-      "version": "v0.1.6",
+      "version": "v0.2.0",
       "purl": ""
     }
   },
@@ -14,8 +14,8 @@
     {
       "type": "library",
       "name": "golang.org/x/net",
-      "version": "v0.62.0",
-      "purl": "pkg:golang/golang.org/x/net@v0.62.0",
+      "version": "v0.64.0",
+      "purl": "pkg:golang/golang.org/x/net@v0.64.0",
       "licenses": [
         {
           "license": {
@@ -32,7 +32,7 @@
       "licenses": [
         {
           "license": {
-            "id": "BSD-3-Clause"
+            "id": "Apache-2.0"
           }
         }
       ]
@@ -40,8 +40,8 @@
     {
       "type": "library",
       "name": "golang.org/x/sys",
-      "version": "v0.49.0",
-      "purl": "pkg:golang/golang.org/x/sys@v0.49.0",
+      "version": "v0.50.0",
+      "purl": "pkg:golang/golang.org/x/sys@v0.50.0",
       "licenses": [
         {
           "license": {
@@ -71,7 +71,7 @@
       "licenses": [
         {
           "license": {
-            "id": "BSD-3-Clause"
+            "id": "Apache-2.0"
           }
         }
       ]
@@ -79,8 +79,8 @@
     {
       "type": "library",
       "name": "golang.org/x/text",
-      "version": "v0.43.0",
-      "purl": "pkg:golang/golang.org/x/text@v0.43.0",
+      "version": "v0.44.0",
+      "purl": "pkg:golang/golang.org/x/text@v0.44.0",
       "licenses": [
         {
           "license": {

@@ -1,56 +1,39 @@
 {
   "artefact": "github.com/ydentifi/go",
-  "version": "v0.1.6",
-  "digest": "sha256:2e4533f1b00b9b4ebc5839e1c8e2f28ba785213d30d592a3dfec748b76bfdc55",
-  "commit": "e70261c7559fa7a171fc0ca2c7749d90681692a5",
-  "checked_at_ms": 1795560169655,
-  "advisories_at_ms": 1795560169655,
-  "covered_by": "The signed tag `v0.1.6`",
+  "version": "v0.2.0",
+  "digest": "sha256:342ab42aff435e1523901198d464ea1b0383c81ab0eeb78dced924694293e37d",
+  "checked_at_ms": 1797423589710,
+  "advisories_at_ms": 1797423589710,
+  "covered_by": "The signed tag `v0.2.0`",
   "checks": [
     {
-      "name": "Known vulnerabilities in reachable code",
-      "tool": "govulncheck",
+      "name": "Vulnerabilities in the code the SDK calls",
+      "tool": "govulncheck v1.8.0",
       "status": "clean",
-      "result": "None"
+      "result": "No vulnerabilities found"
     },
     {
-      "name": "Known vulnerabilities in dependencies",
-      "tool": "govulncheck",
+      "name": "Vulnerabilities in the dependencies",
+      "tool": "govulncheck v1.8.0",
       "status": "clean",
-      "result": "None"
+      "result": "No vulnerabilities found in 6 modules"
     },
     {
-      "name": "Licences of dependencies",
+      "name": "Licences of the dependencies",
       "status": "clean",
-      "result": "All 6 allowed"
+      "result": "6 modules: BSD-3-Clause (4), Apache-2.0 (2)"
     },
     {
       "name": "Secrets in the published files",
-      "tool": "betterleaks",
+      "tool": "betterleaks v1.9.0",
       "status": "clean",
-      "result": "None"
+      "result": "No leaks found"
     },
     {
       "name": "Static analysis",
-      "tool": "gosec, errcheck",
+      "tool": "gosec v2.29.0, errcheck v1.9.0",
       "status": "clean",
-      "result": "No open findings"
-    },
-    {
-      "name": "Internal references in the published files",
-      "status": "clean",
-      "result": "None"
-    },
-    {
-      "name": "The SDK's tests on the published files",
-      "status": "clean",
-      "result": "Pass"
-    },
-    {
-      "name": "Tests against a live server",
-      "tool": "cross-language parity",
-      "status": "clean",
-      "result": "All scenarios pass"
+      "result": "No issues found"
     }
   ]
 }

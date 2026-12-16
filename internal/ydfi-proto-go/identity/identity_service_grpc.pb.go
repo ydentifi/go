@@ -37,6 +37,7 @@ const (
 	IdentityService_IssueRecoveryInvite_FullMethodName     = "/identity.IdentityService/IssueRecoveryInvite"
 	IdentityService_IssueAuthChallenge_FullMethodName      = "/identity.IdentityService/IssueAuthChallenge"
 	IdentityService_AwaitChallenge_FullMethodName          = "/identity.IdentityService/AwaitChallenge"
+	IdentityService_SubmitOfflineAnswer_FullMethodName     = "/identity.IdentityService/SubmitOfflineAnswer"
 )
 
 // IdentityServiceClient is the client API for IdentityService service.
@@ -61,6 +62,7 @@ type IdentityServiceClient interface {
 	IssueRecoveryInvite(ctx context.Context, in *IssueRecoveryInviteRequest, opts ...grpc.CallOption) (*IssueRecoveryInviteResponse, error)
 	IssueAuthChallenge(ctx context.Context, in *IssueAuthChallengeRequest, opts ...grpc.CallOption) (*IssueAuthChallengeResponse, error)
 	AwaitChallenge(ctx context.Context, in *AwaitChallengeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[AwaitChallengeFrame], error)
+	SubmitOfflineAnswer(ctx context.Context, in *SubmitOfflineAnswerRequest, opts ...grpc.CallOption) (*SubmitOfflineAnswerResponse, error)
 }
 
 type identityServiceClient struct {
@@ -278,6 +280,16 @@ func (c *identityServiceClient) AwaitChallenge(ctx context.Context, in *AwaitCha
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type IdentityService_AwaitChallengeClient = grpc.ServerStreamingClient[AwaitChallengeFrame]
 
+func (c *identityServiceClient) SubmitOfflineAnswer(ctx context.Context, in *SubmitOfflineAnswerRequest, opts ...grpc.CallOption) (*SubmitOfflineAnswerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SubmitOfflineAnswerResponse)
+	err := c.cc.Invoke(ctx, IdentityService_SubmitOfflineAnswer_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // IdentityServiceServer is the server API for IdentityService service.
 // All implementations must embed UnimplementedIdentityServiceServer
 // for forward compatibility.
@@ -300,6 +312,7 @@ type IdentityServiceServer interface {
 	IssueRecoveryInvite(context.Context, *IssueRecoveryInviteRequest) (*IssueRecoveryInviteResponse, error)
 	IssueAuthChallenge(context.Context, *IssueAuthChallengeRequest) (*IssueAuthChallengeResponse, error)
 	AwaitChallenge(*AwaitChallengeRequest, grpc.ServerStreamingServer[AwaitChallengeFrame]) error
+	SubmitOfflineAnswer(context.Context, *SubmitOfflineAnswerRequest) (*SubmitOfflineAnswerResponse, error)
 	mustEmbedUnimplementedIdentityServiceServer()
 }
 
@@ -363,6 +376,9 @@ func (UnimplementedIdentityServiceServer) IssueAuthChallenge(context.Context, *I
 }
 func (UnimplementedIdentityServiceServer) AwaitChallenge(*AwaitChallengeRequest, grpc.ServerStreamingServer[AwaitChallengeFrame]) error {
 	return status.Error(codes.Unimplemented, "method AwaitChallenge not implemented")
+}
+func (UnimplementedIdentityServiceServer) SubmitOfflineAnswer(context.Context, *SubmitOfflineAnswerRequest) (*SubmitOfflineAnswerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SubmitOfflineAnswer not implemented")
 }
 func (UnimplementedIdentityServiceServer) mustEmbedUnimplementedIdentityServiceServer() {}
 func (UnimplementedIdentityServiceServer) testEmbeddedByValue()                         {}
@@ -688,6 +704,24 @@ func _IdentityService_AwaitChallenge_Handler(srv interface{}, stream grpc.Server
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type IdentityService_AwaitChallengeServer = grpc.ServerStreamingServer[AwaitChallengeFrame]
 
+func _IdentityService_SubmitOfflineAnswer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SubmitOfflineAnswerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IdentityServiceServer).SubmitOfflineAnswer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IdentityService_SubmitOfflineAnswer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IdentityServiceServer).SubmitOfflineAnswer(ctx, req.(*SubmitOfflineAnswerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // IdentityService_ServiceDesc is the grpc.ServiceDesc for IdentityService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -754,6 +788,10 @@ var IdentityService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "IssueAuthChallenge",
 			Handler:    _IdentityService_IssueAuthChallenge_Handler,
+		},
+		{
+			MethodName: "SubmitOfflineAnswer",
+			Handler:    _IdentityService_SubmitOfflineAnswer_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

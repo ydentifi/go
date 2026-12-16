@@ -67,9 +67,10 @@ type Device struct {
 	// DeviceID identifies one device enrolment by UUID and is accepted by
 	// RevokeDevice, BanDevice and UnbanDevice.
 	DeviceID string
-	// PermanentID names the phone itself, and is the target of a ban. It is
-	// the same under every relying party and every deployment, so relying
-	// parties that compare their lists can link one handset's users.
+	// PermanentID names the user's phone, and is the target of a ban for
+	// the user. It differs for every user, relying party and deployment, so
+	// relying parties that compare their lists cannot link one handset's
+	// users by it.
 	PermanentID string
 	// Platform is the phone's operating system.
 	Platform DevicePlatform
@@ -84,6 +85,8 @@ type Device struct {
 	Name string
 	// Model is the device-declared hardware model at enrolment, such as
 	// "iPhone17,4", or empty. The value is not independently verified.
+	// Neither Name nor Model is checked by the server: each is shown as
+	// untrusted text, escaped for the page or screen that shows it.
 	Model string
 }
 
@@ -114,13 +117,56 @@ type RecoveryInvite struct {
 // Challenge is the result of IssueAuthChallenge.
 type Challenge struct {
 	// ChallengeID identifies the challenge by a 26-character ULID and is
-	// accepted by AwaitChallenge.
+	// accepted by AwaitChallenge and SubmitOfflineAnswer.
 	ChallengeID string
-	// QREncoded is the challenge URL. It must be rendered unchanged as a
-	// QR code for the device to scan.
-	QREncoded string
 	// ExpiresAt is when the challenge expires unanswered.
 	ExpiresAt time.Time
+	// AnswerMode is the answer mode of the challenge issued, the one the
+	// request named.
+	AnswerMode AnswerMode
+	// OfflineTargets holds one entry for each device that can answer a
+	// challenge of AnswerModeOffline, at most three, in enrolment order. It
+	// is empty for any other challenge.
+	OfflineTargets []OfflineTarget
+}
+
+// AnswerMode is how the user answers a challenge. It is chosen at
+// issuance and does not change for the life of the challenge.
+type AnswerMode int32
+
+const (
+	// AnswerModeUnspecified is the online ceremony: the challenge reaches
+	// the user's phones over their own connections, and a phone answers it
+	// with a signed response, which AwaitChallenge reports.
+	AnswerModeUnspecified AnswerMode = 0
+	// AnswerModeOffline is the offline ceremony, in which the phone needs
+	// no network connection. The terminal shows the request symbol of the
+	// device the user picks; the answer returns to the terminal as a code
+	// the user types or as an answer symbol the terminal reads, and is
+	// submitted with SubmitOfflineAnswer.
+	AnswerModeOffline AnswerMode = 1
+)
+
+// OfflineTarget is one device that can answer a challenge of
+// AnswerModeOffline, with the request symbol made for it. A symbol is made
+// for one device, and only that device can answer it.
+type OfflineTarget struct {
+	// DeviceID names the device, a UUID, and is passed unchanged to
+	// SubmitOfflineAnswer when this target's symbol is the one shown.
+	DeviceID string
+	// Name is the device's display name, or empty.
+	Name string
+	// Model is the hardware model the device declared at enrolment, or
+	// empty. The value is not independently verified. Neither Name nor
+	// Model is checked by the server: the terminal shows each as untrusted
+	// text, escaped for the page or screen that shows it.
+	Model string
+	// Platform is the device's operating system.
+	Platform DevicePlatform
+	// QREncoded is the text of the request symbol: "YOC:" followed by
+	// Base45 characters. It is drawn unchanged as one QR code in
+	// alphanumeric mode. It is not a URL.
+	QREncoded string
 }
 
 // ChallengeStatus is the lifecycle state of an auth challenge.
@@ -154,18 +200,22 @@ const (
 	// ChallengeStatusRejected indicates that user approval failed verification,
 	// such as a required location or match code check. Expression is
 	// ChallengeExpressionApproved; the result must not be recorded as a
-	// user decline.
+	// user decline. For a challenge of AnswerModeOffline it indicates that
+	// the submitted answer was not accepted
+	// (VerificationFailureWrongOfflineAnswer), and Expression is
+	// ChallengeExpressionUnspecified.
 	ChallengeStatusRejected ChallengeStatus = 8
 )
 
 // ChallengeExpression records the user's response separately from the
 // verification outcome. User approval that fails verification has status
-// Rejected and expression Approved.
+// Rejected and expression Approved; a wrong offline answer has status
+// Rejected and expression Unspecified.
 type ChallengeExpression int32
 
 const (
 	// ChallengeExpressionUnspecified indicates no user response, including
-	// pending and expired challenges.
+	// pending and expired challenges and a wrong offline answer.
 	ChallengeExpressionUnspecified ChallengeExpression = 0
 	// ChallengeExpressionApproved indicates user approval.
 	ChallengeExpressionApproved ChallengeExpression = 1
@@ -197,8 +247,9 @@ const (
 	DeclineReasonCancelled DeclineReason = 4
 )
 
-// VerificationFailure is the check that refused an authentication the
-// user had agreed to. It is set only on a Rejected result.
+// VerificationFailure is the check that refused an authentication: an
+// approval of the online ceremony that a check refused, or a wrong offline
+// answer. It is set only on a Rejected result.
 type VerificationFailure int32
 
 const (
@@ -214,6 +265,13 @@ const (
 	// differs from the issued number. This may indicate approval of a request
 	// originating from another session.
 	VerificationFailureWrongMatchCode VerificationFailure = 2
+
+	// VerificationFailureWrongOfflineAnswer indicates that the answer
+	// submitted to a challenge of AnswerModeOffline was not accepted: a
+	// code that is not the code, an answer symbol that does not decode or
+	// whose signature does not verify, or a device that is not a target of
+	// the challenge or is not active.
+	VerificationFailureWrongOfflineAnswer VerificationFailure = 3
 )
 
 // AuthStrength is a class of device-side authentication check. It appears in
@@ -231,7 +289,6 @@ const (
 	// AuthStrengthBiometric indicates biometric authentication without passcode
 	// fallback. It is the highest supported strength.
 	AuthStrengthBiometric AuthStrength = 2
-	// Value 3 is reserved and must not be reused.
 )
 
 // LocationBucket is the coarse location result the device reports back. A
@@ -314,7 +371,10 @@ type ChallengeResult struct {
 	Expression ChallengeExpression
 	// Signature is the device's signature, set on Approved, Denied and
 	// Rejected. It is retained as an opaque record; the device's public key
-	// is not available through this API for independent verification.
+	// is not available through this API for independent verification. For a
+	// challenge of AnswerModeOffline it is the 64-byte ECDSA P-256
+	// signature, r then s, of an answer symbol, and it is empty for an
+	// approval by code and on Rejected.
 	Signature []byte
 
 	// DeclineReason is set only when Status is ChallengeStatusDenied.
@@ -332,7 +392,10 @@ type ChallengeResult struct {
 
 	// AuthStrength is the device-reported strength, bound into its signed
 	// response. It is set for device responses, including declines, and is
-	// AuthStrengthUnspecified for expiry or supersession.
+	// AuthStrengthUnspecified for expiry or supersession. An approval by
+	// code of a challenge of AnswerModeOffline is not signed: for it the
+	// server records AuthStrengthBiometric, the check an offline answer
+	// always takes.
 	//
 	// Only an Approved result confirms that the reported strength satisfies
 	// the requested MinStrength. Declines are accepted without satisfying

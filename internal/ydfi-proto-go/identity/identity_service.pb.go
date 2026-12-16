@@ -128,6 +128,52 @@ func (TotpSkew) EnumDescriptor() ([]byte, []int) {
 	return file_protos_identity_identity_service_proto_rawDescGZIP(), []int{1}
 }
 
+type AnswerMode int32
+
+const (
+	AnswerMode_ANSWER_MODE_UNSPECIFIED AnswerMode = 0
+	AnswerMode_ANSWER_MODE_OFFLINE     AnswerMode = 1
+)
+
+// Enum value maps for AnswerMode.
+var (
+	AnswerMode_name = map[int32]string{
+		0: "ANSWER_MODE_UNSPECIFIED",
+		1: "ANSWER_MODE_OFFLINE",
+	}
+	AnswerMode_value = map[string]int32{
+		"ANSWER_MODE_UNSPECIFIED": 0,
+		"ANSWER_MODE_OFFLINE":     1,
+	}
+)
+
+func (x AnswerMode) Enum() *AnswerMode {
+	p := new(AnswerMode)
+	*p = x
+	return p
+}
+
+func (x AnswerMode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AnswerMode) Descriptor() protoreflect.EnumDescriptor {
+	return file_protos_identity_identity_service_proto_enumTypes[2].Descriptor()
+}
+
+func (AnswerMode) Type() protoreflect.EnumType {
+	return &file_protos_identity_identity_service_proto_enumTypes[2]
+}
+
+func (x AnswerMode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AnswerMode.Descriptor instead.
+func (AnswerMode) EnumDescriptor() ([]byte, []int) {
+	return file_protos_identity_identity_service_proto_rawDescGZIP(), []int{2}
+}
+
 type CreateUserRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -2103,6 +2149,7 @@ type IssueAuthChallengeRequest struct {
 	MinStrength        AuthStrength           `protobuf:"varint,5,opt,name=min_strength,json=minStrength,proto3,enum=identity.AuthStrength" json:"min_strength,omitempty"`
 	MatchCode          uint32                 `protobuf:"varint,6,opt,name=match_code,json=matchCode,proto3" json:"match_code,omitempty"`
 	ChallengeId        string                 `protobuf:"bytes,7,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
+	AnswerMode         AnswerMode             `protobuf:"varint,8,opt,name=answer_mode,json=answerMode,proto3,enum=identity.AnswerMode" json:"answer_mode,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -2186,13 +2233,21 @@ func (x *IssueAuthChallengeRequest) GetChallengeId() string {
 	return ""
 }
 
+func (x *IssueAuthChallengeRequest) GetAnswerMode() AnswerMode {
+	if x != nil {
+		return x.AnswerMode
+	}
+	return AnswerMode_ANSWER_MODE_UNSPECIFIED
+}
+
 type IssueAuthChallengeResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ChallengeId   string                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
-	QrEncoded     string                 `protobuf:"bytes,2,opt,name=qr_encoded,json=qrEncoded,proto3" json:"qr_encoded,omitempty"`
-	ExpiresAt     string                 `protobuf:"bytes,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ChallengeId    string                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
+	ExpiresAt      string                 `protobuf:"bytes,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	AnswerMode     AnswerMode             `protobuf:"varint,4,opt,name=answer_mode,json=answerMode,proto3,enum=identity.AnswerMode" json:"answer_mode,omitempty"`
+	OfflineTargets []*OfflineTarget       `protobuf:"bytes,5,rep,name=offline_targets,json=offlineTargets,proto3" json:"offline_targets,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *IssueAuthChallengeResponse) Reset() {
@@ -2232,18 +2287,145 @@ func (x *IssueAuthChallengeResponse) GetChallengeId() string {
 	return ""
 }
 
-func (x *IssueAuthChallengeResponse) GetQrEncoded() string {
+func (x *IssueAuthChallengeResponse) GetExpiresAt() string {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return ""
+}
+
+func (x *IssueAuthChallengeResponse) GetAnswerMode() AnswerMode {
+	if x != nil {
+		return x.AnswerMode
+	}
+	return AnswerMode_ANSWER_MODE_UNSPECIFIED
+}
+
+func (x *IssueAuthChallengeResponse) GetOfflineTargets() []*OfflineTarget {
+	if x != nil {
+		return x.OfflineTargets
+	}
+	return nil
+}
+
+type OfflineTarget struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Device        *OfflineTargetDevice   `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
+	QrEncoded     string                 `protobuf:"bytes,2,opt,name=qr_encoded,json=qrEncoded,proto3" json:"qr_encoded,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OfflineTarget) Reset() {
+	*x = OfflineTarget{}
+	mi := &file_protos_identity_identity_service_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OfflineTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OfflineTarget) ProtoMessage() {}
+
+func (x *OfflineTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_protos_identity_identity_service_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OfflineTarget.ProtoReflect.Descriptor instead.
+func (*OfflineTarget) Descriptor() ([]byte, []int) {
+	return file_protos_identity_identity_service_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *OfflineTarget) GetDevice() *OfflineTargetDevice {
+	if x != nil {
+		return x.Device
+	}
+	return nil
+}
+
+func (x *OfflineTarget) GetQrEncoded() string {
 	if x != nil {
 		return x.QrEncoded
 	}
 	return ""
 }
 
-func (x *IssueAuthChallengeResponse) GetExpiresAt() string {
+type OfflineTargetDevice struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeviceId      string                 `protobuf:"bytes,1,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	DeviceModel   string                 `protobuf:"bytes,3,opt,name=device_model,json=deviceModel,proto3" json:"device_model,omitempty"`
+	Platform      DevicePlatform         `protobuf:"varint,4,opt,name=platform,proto3,enum=identity.DevicePlatform" json:"platform,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OfflineTargetDevice) Reset() {
+	*x = OfflineTargetDevice{}
+	mi := &file_protos_identity_identity_service_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OfflineTargetDevice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OfflineTargetDevice) ProtoMessage() {}
+
+func (x *OfflineTargetDevice) ProtoReflect() protoreflect.Message {
+	mi := &file_protos_identity_identity_service_proto_msgTypes[39]
 	if x != nil {
-		return x.ExpiresAt
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OfflineTargetDevice.ProtoReflect.Descriptor instead.
+func (*OfflineTargetDevice) Descriptor() ([]byte, []int) {
+	return file_protos_identity_identity_service_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *OfflineTargetDevice) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
 	}
 	return ""
+}
+
+func (x *OfflineTargetDevice) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OfflineTargetDevice) GetDeviceModel() string {
+	if x != nil {
+		return x.DeviceModel
+	}
+	return ""
+}
+
+func (x *OfflineTargetDevice) GetPlatform() DevicePlatform {
+	if x != nil {
+		return x.Platform
+	}
+	return DevicePlatform_DEVICE_PLATFORM_UNSPECIFIED
 }
 
 type AwaitChallengeRequest struct {
@@ -2255,7 +2437,7 @@ type AwaitChallengeRequest struct {
 
 func (x *AwaitChallengeRequest) Reset() {
 	*x = AwaitChallengeRequest{}
-	mi := &file_protos_identity_identity_service_proto_msgTypes[38]
+	mi := &file_protos_identity_identity_service_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2267,7 +2449,7 @@ func (x *AwaitChallengeRequest) String() string {
 func (*AwaitChallengeRequest) ProtoMessage() {}
 
 func (x *AwaitChallengeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_protos_identity_identity_service_proto_msgTypes[38]
+	mi := &file_protos_identity_identity_service_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2280,7 +2462,7 @@ func (x *AwaitChallengeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AwaitChallengeRequest.ProtoReflect.Descriptor instead.
 func (*AwaitChallengeRequest) Descriptor() ([]byte, []int) {
-	return file_protos_identity_identity_service_proto_rawDescGZIP(), []int{38}
+	return file_protos_identity_identity_service_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *AwaitChallengeRequest) GetChallengeId() string {
@@ -2306,7 +2488,7 @@ type AwaitChallengeFrame struct {
 
 func (x *AwaitChallengeFrame) Reset() {
 	*x = AwaitChallengeFrame{}
-	mi := &file_protos_identity_identity_service_proto_msgTypes[39]
+	mi := &file_protos_identity_identity_service_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2318,7 +2500,7 @@ func (x *AwaitChallengeFrame) String() string {
 func (*AwaitChallengeFrame) ProtoMessage() {}
 
 func (x *AwaitChallengeFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_protos_identity_identity_service_proto_msgTypes[39]
+	mi := &file_protos_identity_identity_service_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2331,7 +2513,7 @@ func (x *AwaitChallengeFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AwaitChallengeFrame.ProtoReflect.Descriptor instead.
 func (*AwaitChallengeFrame) Descriptor() ([]byte, []int) {
-	return file_protos_identity_identity_service_proto_rawDescGZIP(), []int{39}
+	return file_protos_identity_identity_service_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *AwaitChallengeFrame) GetStatus() AuthChallengeStatus {
@@ -2388,6 +2570,148 @@ func (x *AwaitChallengeFrame) GetAuthStrength() AuthStrength {
 		return x.AuthStrength
 	}
 	return AuthStrength_AUTH_STRENGTH_UNSPECIFIED
+}
+
+type SubmitOfflineAnswerRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	ChallengeId string                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
+	DeviceId    string                 `protobuf:"bytes,2,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	// Types that are valid to be assigned to Answer:
+	//
+	//	*SubmitOfflineAnswerRequest_Code
+	//	*SubmitOfflineAnswerRequest_CounterQr
+	Answer        isSubmitOfflineAnswerRequest_Answer `protobuf_oneof:"answer"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitOfflineAnswerRequest) Reset() {
+	*x = SubmitOfflineAnswerRequest{}
+	mi := &file_protos_identity_identity_service_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitOfflineAnswerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitOfflineAnswerRequest) ProtoMessage() {}
+
+func (x *SubmitOfflineAnswerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_protos_identity_identity_service_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitOfflineAnswerRequest.ProtoReflect.Descriptor instead.
+func (*SubmitOfflineAnswerRequest) Descriptor() ([]byte, []int) {
+	return file_protos_identity_identity_service_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *SubmitOfflineAnswerRequest) GetChallengeId() string {
+	if x != nil {
+		return x.ChallengeId
+	}
+	return ""
+}
+
+func (x *SubmitOfflineAnswerRequest) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
+func (x *SubmitOfflineAnswerRequest) GetAnswer() isSubmitOfflineAnswerRequest_Answer {
+	if x != nil {
+		return x.Answer
+	}
+	return nil
+}
+
+func (x *SubmitOfflineAnswerRequest) GetCode() string {
+	if x != nil {
+		if x, ok := x.Answer.(*SubmitOfflineAnswerRequest_Code); ok {
+			return x.Code
+		}
+	}
+	return ""
+}
+
+func (x *SubmitOfflineAnswerRequest) GetCounterQr() []byte {
+	if x != nil {
+		if x, ok := x.Answer.(*SubmitOfflineAnswerRequest_CounterQr); ok {
+			return x.CounterQr
+		}
+	}
+	return nil
+}
+
+type isSubmitOfflineAnswerRequest_Answer interface {
+	isSubmitOfflineAnswerRequest_Answer()
+}
+
+type SubmitOfflineAnswerRequest_Code struct {
+	Code string `protobuf:"bytes,3,opt,name=code,proto3,oneof"`
+}
+
+type SubmitOfflineAnswerRequest_CounterQr struct {
+	CounterQr []byte `protobuf:"bytes,4,opt,name=counter_qr,json=counterQr,proto3,oneof"`
+}
+
+func (*SubmitOfflineAnswerRequest_Code) isSubmitOfflineAnswerRequest_Answer() {}
+
+func (*SubmitOfflineAnswerRequest_CounterQr) isSubmitOfflineAnswerRequest_Answer() {}
+
+type SubmitOfflineAnswerResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        AuthChallengeStatus    `protobuf:"varint,1,opt,name=status,proto3,enum=identity.AuthChallengeStatus" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitOfflineAnswerResponse) Reset() {
+	*x = SubmitOfflineAnswerResponse{}
+	mi := &file_protos_identity_identity_service_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitOfflineAnswerResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitOfflineAnswerResponse) ProtoMessage() {}
+
+func (x *SubmitOfflineAnswerResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_protos_identity_identity_service_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitOfflineAnswerResponse.ProtoReflect.Descriptor instead.
+func (*SubmitOfflineAnswerResponse) Descriptor() ([]byte, []int) {
+	return file_protos_identity_identity_service_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *SubmitOfflineAnswerResponse) GetStatus() AuthChallengeStatus {
+	if x != nil {
+		return x.Status
+	}
+	return AuthChallengeStatus_AUTH_CHALLENGE_STATUS_UNSPECIFIED
 }
 
 var File_protos_identity_identity_service_proto protoreflect.FileDescriptor
@@ -2525,7 +2849,7 @@ const file_protos_identity_identity_service_proto_rawDesc = "" +
 	"qr_payload\x18\x02 \x01(\fR\tqrPayload\x12\x1d\n" +
 	"\n" +
 	"expires_at\x18\x03 \x01(\tR\texpiresAt\x120\n" +
-	"\x14revoked_device_count\x18\x04 \x01(\rR\x12revokedDeviceCount\"\xbf\x02\n" +
+	"\x14revoked_device_count\x18\x04 \x01(\rR\x12revokedDeviceCount\"\xf6\x02\n" +
 	"\x19IssueAuthChallengeRequest\x12\x1b\n" +
 	"\topaque_id\x18\x01 \x01(\tR\bopaqueId\x12\x1f\n" +
 	"\vttl_seconds\x18\x02 \x01(\rR\n" +
@@ -2535,13 +2859,26 @@ const file_protos_identity_identity_service_proto_rawDesc = "" +
 	"\fmin_strength\x18\x05 \x01(\x0e2\x16.identity.AuthStrengthR\vminStrength\x12\x1d\n" +
 	"\n" +
 	"match_code\x18\x06 \x01(\rR\tmatchCode\x12!\n" +
-	"\fchallenge_id\x18\a \x01(\tR\vchallengeId\"}\n" +
+	"\fchallenge_id\x18\a \x01(\tR\vchallengeId\x125\n" +
+	"\vanswer_mode\x18\b \x01(\x0e2\x14.identity.AnswerModeR\n" +
+	"answerMode\"\xe9\x01\n" +
 	"\x1aIssueAuthChallengeResponse\x12!\n" +
 	"\fchallenge_id\x18\x01 \x01(\tR\vchallengeId\x12\x1d\n" +
 	"\n" +
-	"qr_encoded\x18\x02 \x01(\tR\tqrEncoded\x12\x1d\n" +
+	"expires_at\x18\x03 \x01(\tR\texpiresAt\x125\n" +
+	"\vanswer_mode\x18\x04 \x01(\x0e2\x14.identity.AnswerModeR\n" +
+	"answerMode\x12@\n" +
+	"\x0foffline_targets\x18\x05 \x03(\v2\x17.identity.OfflineTargetR\x0eofflineTargetsJ\x04\b\x02\x10\x03R\n" +
+	"qr_encoded\"e\n" +
+	"\rOfflineTarget\x125\n" +
+	"\x06device\x18\x01 \x01(\v2\x1d.identity.OfflineTargetDeviceR\x06device\x12\x1d\n" +
 	"\n" +
-	"expires_at\x18\x03 \x01(\tR\texpiresAt\":\n" +
+	"qr_encoded\x18\x02 \x01(\tR\tqrEncoded\"\x9f\x01\n" +
+	"\x13OfflineTargetDevice\x12\x1b\n" +
+	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12!\n" +
+	"\fdevice_model\x18\x03 \x01(\tR\vdeviceModel\x124\n" +
+	"\bplatform\x18\x04 \x01(\x0e2\x18.identity.DevicePlatformR\bplatform\":\n" +
 	"\x15AwaitChallengeRequest\x12!\n" +
 	"\fchallenge_id\x18\x01 \x01(\tR\vchallengeId\"\xde\x03\n" +
 	"\x13AwaitChallengeFrame\x125\n" +
@@ -2555,7 +2892,16 @@ const file_protos_identity_identity_service_proto_rawDesc = "" +
 	"\x14verification_failure\x18\x06 \x01(\x0e2\x1d.identity.VerificationFailureR\x13verificationFailure\x12\x1d\n" +
 	"\n" +
 	"emitted_at\x18\a \x01(\tR\temittedAt\x12;\n" +
-	"\rauth_strength\x18\b \x01(\x0e2\x16.identity.AuthStrengthR\fauthStrength*l\n" +
+	"\rauth_strength\x18\b \x01(\x0e2\x16.identity.AuthStrengthR\fauthStrength\"\x9d\x01\n" +
+	"\x1aSubmitOfflineAnswerRequest\x12!\n" +
+	"\fchallenge_id\x18\x01 \x01(\tR\vchallengeId\x12\x1b\n" +
+	"\tdevice_id\x18\x02 \x01(\tR\bdeviceId\x12\x14\n" +
+	"\x04code\x18\x03 \x01(\tH\x00R\x04code\x12\x1f\n" +
+	"\n" +
+	"counter_qr\x18\x04 \x01(\fH\x00R\tcounterQrB\b\n" +
+	"\x06answer\"T\n" +
+	"\x1bSubmitOfflineAnswerResponse\x125\n" +
+	"\x06status\x18\x01 \x01(\x0e2\x1d.identity.AuthChallengeStatusR\x06status*l\n" +
 	"\x16BulkCreateCappedReason\x12)\n" +
 	"%BULK_CREATE_CAPPED_REASON_UNSPECIFIED\x10\x00\x12'\n" +
 	"#BULK_CREATE_CAPPED_REASON_MAX_USERS\x10\x01*\x8b\x01\n" +
@@ -2566,7 +2912,11 @@ const file_protos_identity_identity_service_proto_rawDesc = "" +
 	"\vTOTP_SKEW_2\x10\x03\x12\x0f\n" +
 	"\vTOTP_SKEW_3\x10\x04\x12\x0f\n" +
 	"\vTOTP_SKEW_4\x10\x05\x12\x0f\n" +
-	"\vTOTP_SKEW_5\x10\x062\xc4\f\n" +
+	"\vTOTP_SKEW_5\x10\x06*B\n" +
+	"\n" +
+	"AnswerMode\x12\x1b\n" +
+	"\x17ANSWER_MODE_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13ANSWER_MODE_OFFLINE\x10\x012\xa8\r\n" +
 	"\x0fIdentityService\x12G\n" +
 	"\n" +
 	"CreateUser\x12\x1b.identity.CreateUserRequest\x1a\x1c.identity.CreateUserResponse\x12U\n" +
@@ -2587,7 +2937,8 @@ const file_protos_identity_identity_service_proto_rawDesc = "" +
 	"\x15IssueEnrollmentInvite\x12&.identity.IssueEnrollmentInviteRequest\x1a'.identity.IssueEnrollmentInviteResponse\x12b\n" +
 	"\x13IssueRecoveryInvite\x12$.identity.IssueRecoveryInviteRequest\x1a%.identity.IssueRecoveryInviteResponse\x12_\n" +
 	"\x12IssueAuthChallenge\x12#.identity.IssueAuthChallengeRequest\x1a$.identity.IssueAuthChallengeResponse\x12R\n" +
-	"\x0eAwaitChallenge\x12\x1f.identity.AwaitChallengeRequest\x1a\x1d.identity.AwaitChallengeFrame0\x01B\x0f\xba\x02\fYDFIIdentityb\x06proto3"
+	"\x0eAwaitChallenge\x12\x1f.identity.AwaitChallengeRequest\x1a\x1d.identity.AwaitChallengeFrame0\x01\x12b\n" +
+	"\x13SubmitOfflineAnswer\x12$.identity.SubmitOfflineAnswerRequest\x1a%.identity.SubmitOfflineAnswerResponseB\x0f\xba\x02\fYDFIIdentityb\x06proto3"
 
 var (
 	file_protos_identity_identity_service_proto_rawDescOnce sync.Once
@@ -2601,126 +2952,139 @@ func file_protos_identity_identity_service_proto_rawDescGZIP() []byte {
 	return file_protos_identity_identity_service_proto_rawDescData
 }
 
-var file_protos_identity_identity_service_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_protos_identity_identity_service_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_protos_identity_identity_service_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_protos_identity_identity_service_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_protos_identity_identity_service_proto_goTypes = []any{
 	(BulkCreateCappedReason)(0),             // 0: identity.BulkCreateCappedReason
 	(TotpSkew)(0),                           // 1: identity.TotpSkew
-	(*CreateUserRequest)(nil),               // 2: identity.CreateUserRequest
-	(*CreateUserResponse)(nil),              // 3: identity.CreateUserResponse
-	(*BulkCreateUsersRequest)(nil),          // 4: identity.BulkCreateUsersRequest
-	(*BulkCreateUsersFrame)(nil),            // 5: identity.BulkCreateUsersFrame
-	(*BulkCreateUsersChunk)(nil),            // 6: identity.BulkCreateUsersChunk
-	(*BulkCreateUsersSummary)(nil),          // 7: identity.BulkCreateUsersSummary
-	(*GetUserRequest)(nil),                  // 8: identity.GetUserRequest
-	(*GetUserResponse)(nil),                 // 9: identity.GetUserResponse
-	(*ExportUsersRequest)(nil),              // 10: identity.ExportUsersRequest
-	(*ExportUsersResponse)(nil),             // 11: identity.ExportUsersResponse
-	(*UpdateUserStatusRequest)(nil),         // 12: identity.UpdateUserStatusRequest
-	(*UpdateUserStatusResponse)(nil),        // 13: identity.UpdateUserStatusResponse
-	(*DeleteUserRequest)(nil),               // 14: identity.DeleteUserRequest
-	(*DeleteUserResponse)(nil),              // 15: identity.DeleteUserResponse
-	(*UnlockUserRequestLimitsRequest)(nil),  // 16: identity.UnlockUserRequestLimitsRequest
-	(*UnlockUserRequestLimitsResponse)(nil), // 17: identity.UnlockUserRequestLimitsResponse
-	(*ListDevicesForUserRequest)(nil),       // 18: identity.ListDevicesForUserRequest
-	(*ListDevicesForUserResponse)(nil),      // 19: identity.ListDevicesForUserResponse
-	(*RevokeDeviceRequest)(nil),             // 20: identity.RevokeDeviceRequest
-	(*RevokeDeviceResponse)(nil),            // 21: identity.RevokeDeviceResponse
-	(*BanDeviceRequest)(nil),                // 22: identity.BanDeviceRequest
-	(*BanDeviceResponse)(nil),               // 23: identity.BanDeviceResponse
-	(*UnbanDeviceRequest)(nil),              // 24: identity.UnbanDeviceRequest
-	(*UnbanDeviceResponse)(nil),             // 25: identity.UnbanDeviceResponse
-	(*ListActiveChallengesRequest)(nil),     // 26: identity.ListActiveChallengesRequest
-	(*ListActiveChallengesResponse)(nil),    // 27: identity.ListActiveChallengesResponse
-	(*ActiveChallengeSummary)(nil),          // 28: identity.ActiveChallengeSummary
-	(*DeviceSummary)(nil),                   // 29: identity.DeviceSummary
-	(*IssueUserTotpEnrollmentRequest)(nil),  // 30: identity.IssueUserTotpEnrollmentRequest
-	(*IssueUserTotpEnrollmentResponse)(nil), // 31: identity.IssueUserTotpEnrollmentResponse
-	(*VerifyUserTotpRequest)(nil),           // 32: identity.VerifyUserTotpRequest
-	(*VerifyUserTotpResponse)(nil),          // 33: identity.VerifyUserTotpResponse
-	(*IssueEnrollmentInviteRequest)(nil),    // 34: identity.IssueEnrollmentInviteRequest
-	(*IssueEnrollmentInviteResponse)(nil),   // 35: identity.IssueEnrollmentInviteResponse
-	(*IssueRecoveryInviteRequest)(nil),      // 36: identity.IssueRecoveryInviteRequest
-	(*IssueRecoveryInviteResponse)(nil),     // 37: identity.IssueRecoveryInviteResponse
-	(*IssueAuthChallengeRequest)(nil),       // 38: identity.IssueAuthChallengeRequest
-	(*IssueAuthChallengeResponse)(nil),      // 39: identity.IssueAuthChallengeResponse
-	(*AwaitChallengeRequest)(nil),           // 40: identity.AwaitChallengeRequest
-	(*AwaitChallengeFrame)(nil),             // 41: identity.AwaitChallengeFrame
-	(UserStatus)(0),                         // 42: identity.UserStatus
-	(AuthChallengeStatus)(0),                // 43: identity.AuthChallengeStatus
-	(*LocationConstraint)(nil),              // 44: identity.LocationConstraint
-	(DevicePlatform)(0),                     // 45: identity.DevicePlatform
-	(DeviceStatus)(0),                       // 46: identity.DeviceStatus
-	(AuthStrength)(0),                       // 47: identity.AuthStrength
-	(*LocationResult)(nil),                  // 48: identity.LocationResult
-	(DeclineReason)(0),                      // 49: identity.DeclineReason
-	(AuthChallengeExpression)(0),            // 50: identity.AuthChallengeExpression
-	(VerificationFailure)(0),                // 51: identity.VerificationFailure
+	(AnswerMode)(0),                         // 2: identity.AnswerMode
+	(*CreateUserRequest)(nil),               // 3: identity.CreateUserRequest
+	(*CreateUserResponse)(nil),              // 4: identity.CreateUserResponse
+	(*BulkCreateUsersRequest)(nil),          // 5: identity.BulkCreateUsersRequest
+	(*BulkCreateUsersFrame)(nil),            // 6: identity.BulkCreateUsersFrame
+	(*BulkCreateUsersChunk)(nil),            // 7: identity.BulkCreateUsersChunk
+	(*BulkCreateUsersSummary)(nil),          // 8: identity.BulkCreateUsersSummary
+	(*GetUserRequest)(nil),                  // 9: identity.GetUserRequest
+	(*GetUserResponse)(nil),                 // 10: identity.GetUserResponse
+	(*ExportUsersRequest)(nil),              // 11: identity.ExportUsersRequest
+	(*ExportUsersResponse)(nil),             // 12: identity.ExportUsersResponse
+	(*UpdateUserStatusRequest)(nil),         // 13: identity.UpdateUserStatusRequest
+	(*UpdateUserStatusResponse)(nil),        // 14: identity.UpdateUserStatusResponse
+	(*DeleteUserRequest)(nil),               // 15: identity.DeleteUserRequest
+	(*DeleteUserResponse)(nil),              // 16: identity.DeleteUserResponse
+	(*UnlockUserRequestLimitsRequest)(nil),  // 17: identity.UnlockUserRequestLimitsRequest
+	(*UnlockUserRequestLimitsResponse)(nil), // 18: identity.UnlockUserRequestLimitsResponse
+	(*ListDevicesForUserRequest)(nil),       // 19: identity.ListDevicesForUserRequest
+	(*ListDevicesForUserResponse)(nil),      // 20: identity.ListDevicesForUserResponse
+	(*RevokeDeviceRequest)(nil),             // 21: identity.RevokeDeviceRequest
+	(*RevokeDeviceResponse)(nil),            // 22: identity.RevokeDeviceResponse
+	(*BanDeviceRequest)(nil),                // 23: identity.BanDeviceRequest
+	(*BanDeviceResponse)(nil),               // 24: identity.BanDeviceResponse
+	(*UnbanDeviceRequest)(nil),              // 25: identity.UnbanDeviceRequest
+	(*UnbanDeviceResponse)(nil),             // 26: identity.UnbanDeviceResponse
+	(*ListActiveChallengesRequest)(nil),     // 27: identity.ListActiveChallengesRequest
+	(*ListActiveChallengesResponse)(nil),    // 28: identity.ListActiveChallengesResponse
+	(*ActiveChallengeSummary)(nil),          // 29: identity.ActiveChallengeSummary
+	(*DeviceSummary)(nil),                   // 30: identity.DeviceSummary
+	(*IssueUserTotpEnrollmentRequest)(nil),  // 31: identity.IssueUserTotpEnrollmentRequest
+	(*IssueUserTotpEnrollmentResponse)(nil), // 32: identity.IssueUserTotpEnrollmentResponse
+	(*VerifyUserTotpRequest)(nil),           // 33: identity.VerifyUserTotpRequest
+	(*VerifyUserTotpResponse)(nil),          // 34: identity.VerifyUserTotpResponse
+	(*IssueEnrollmentInviteRequest)(nil),    // 35: identity.IssueEnrollmentInviteRequest
+	(*IssueEnrollmentInviteResponse)(nil),   // 36: identity.IssueEnrollmentInviteResponse
+	(*IssueRecoveryInviteRequest)(nil),      // 37: identity.IssueRecoveryInviteRequest
+	(*IssueRecoveryInviteResponse)(nil),     // 38: identity.IssueRecoveryInviteResponse
+	(*IssueAuthChallengeRequest)(nil),       // 39: identity.IssueAuthChallengeRequest
+	(*IssueAuthChallengeResponse)(nil),      // 40: identity.IssueAuthChallengeResponse
+	(*OfflineTarget)(nil),                   // 41: identity.OfflineTarget
+	(*OfflineTargetDevice)(nil),             // 42: identity.OfflineTargetDevice
+	(*AwaitChallengeRequest)(nil),           // 43: identity.AwaitChallengeRequest
+	(*AwaitChallengeFrame)(nil),             // 44: identity.AwaitChallengeFrame
+	(*SubmitOfflineAnswerRequest)(nil),      // 45: identity.SubmitOfflineAnswerRequest
+	(*SubmitOfflineAnswerResponse)(nil),     // 46: identity.SubmitOfflineAnswerResponse
+	(UserStatus)(0),                         // 47: identity.UserStatus
+	(AuthChallengeStatus)(0),                // 48: identity.AuthChallengeStatus
+	(*LocationConstraint)(nil),              // 49: identity.LocationConstraint
+	(DevicePlatform)(0),                     // 50: identity.DevicePlatform
+	(DeviceStatus)(0),                       // 51: identity.DeviceStatus
+	(AuthStrength)(0),                       // 52: identity.AuthStrength
+	(*LocationResult)(nil),                  // 53: identity.LocationResult
+	(DeclineReason)(0),                      // 54: identity.DeclineReason
+	(AuthChallengeExpression)(0),            // 55: identity.AuthChallengeExpression
+	(VerificationFailure)(0),                // 56: identity.VerificationFailure
 }
 var file_protos_identity_identity_service_proto_depIdxs = []int32{
-	6,  // 0: identity.BulkCreateUsersFrame.chunk:type_name -> identity.BulkCreateUsersChunk
-	7,  // 1: identity.BulkCreateUsersFrame.summary:type_name -> identity.BulkCreateUsersSummary
+	7,  // 0: identity.BulkCreateUsersFrame.chunk:type_name -> identity.BulkCreateUsersChunk
+	8,  // 1: identity.BulkCreateUsersFrame.summary:type_name -> identity.BulkCreateUsersSummary
 	0,  // 2: identity.BulkCreateUsersSummary.capped_reason:type_name -> identity.BulkCreateCappedReason
-	42, // 3: identity.GetUserResponse.status:type_name -> identity.UserStatus
-	9,  // 4: identity.ExportUsersResponse.users:type_name -> identity.GetUserResponse
-	42, // 5: identity.UpdateUserStatusRequest.status:type_name -> identity.UserStatus
-	42, // 6: identity.UpdateUserStatusResponse.new_status:type_name -> identity.UserStatus
-	29, // 7: identity.ListDevicesForUserResponse.devices:type_name -> identity.DeviceSummary
-	28, // 8: identity.ListActiveChallengesResponse.challenges:type_name -> identity.ActiveChallengeSummary
-	43, // 9: identity.ActiveChallengeSummary.status:type_name -> identity.AuthChallengeStatus
-	44, // 10: identity.ActiveChallengeSummary.location_constraint:type_name -> identity.LocationConstraint
-	45, // 11: identity.DeviceSummary.platform:type_name -> identity.DevicePlatform
-	46, // 12: identity.DeviceSummary.status:type_name -> identity.DeviceStatus
+	47, // 3: identity.GetUserResponse.status:type_name -> identity.UserStatus
+	10, // 4: identity.ExportUsersResponse.users:type_name -> identity.GetUserResponse
+	47, // 5: identity.UpdateUserStatusRequest.status:type_name -> identity.UserStatus
+	47, // 6: identity.UpdateUserStatusResponse.new_status:type_name -> identity.UserStatus
+	30, // 7: identity.ListDevicesForUserResponse.devices:type_name -> identity.DeviceSummary
+	29, // 8: identity.ListActiveChallengesResponse.challenges:type_name -> identity.ActiveChallengeSummary
+	48, // 9: identity.ActiveChallengeSummary.status:type_name -> identity.AuthChallengeStatus
+	49, // 10: identity.ActiveChallengeSummary.location_constraint:type_name -> identity.LocationConstraint
+	50, // 11: identity.DeviceSummary.platform:type_name -> identity.DevicePlatform
+	51, // 12: identity.DeviceSummary.status:type_name -> identity.DeviceStatus
 	1,  // 13: identity.VerifyUserTotpRequest.skew:type_name -> identity.TotpSkew
-	44, // 14: identity.IssueAuthChallengeRequest.location_constraint:type_name -> identity.LocationConstraint
-	47, // 15: identity.IssueAuthChallengeRequest.min_strength:type_name -> identity.AuthStrength
-	43, // 16: identity.AwaitChallengeFrame.status:type_name -> identity.AuthChallengeStatus
-	48, // 17: identity.AwaitChallengeFrame.location_result:type_name -> identity.LocationResult
-	49, // 18: identity.AwaitChallengeFrame.decline_reason:type_name -> identity.DeclineReason
-	50, // 19: identity.AwaitChallengeFrame.expression:type_name -> identity.AuthChallengeExpression
-	51, // 20: identity.AwaitChallengeFrame.verification_failure:type_name -> identity.VerificationFailure
-	47, // 21: identity.AwaitChallengeFrame.auth_strength:type_name -> identity.AuthStrength
-	2,  // 22: identity.IdentityService.CreateUser:input_type -> identity.CreateUserRequest
-	4,  // 23: identity.IdentityService.BulkCreateUsers:input_type -> identity.BulkCreateUsersRequest
-	8,  // 24: identity.IdentityService.GetUser:input_type -> identity.GetUserRequest
-	10, // 25: identity.IdentityService.ExportUsers:input_type -> identity.ExportUsersRequest
-	12, // 26: identity.IdentityService.UpdateUserStatus:input_type -> identity.UpdateUserStatusRequest
-	14, // 27: identity.IdentityService.DeleteUser:input_type -> identity.DeleteUserRequest
-	16, // 28: identity.IdentityService.UnlockUserRequestLimits:input_type -> identity.UnlockUserRequestLimitsRequest
-	18, // 29: identity.IdentityService.ListDevicesForUser:input_type -> identity.ListDevicesForUserRequest
-	20, // 30: identity.IdentityService.RevokeDevice:input_type -> identity.RevokeDeviceRequest
-	22, // 31: identity.IdentityService.BanDevice:input_type -> identity.BanDeviceRequest
-	24, // 32: identity.IdentityService.UnbanDevice:input_type -> identity.UnbanDeviceRequest
-	26, // 33: identity.IdentityService.ListActiveChallenges:input_type -> identity.ListActiveChallengesRequest
-	30, // 34: identity.IdentityService.IssueUserTotpEnrollment:input_type -> identity.IssueUserTotpEnrollmentRequest
-	32, // 35: identity.IdentityService.VerifyUserTotp:input_type -> identity.VerifyUserTotpRequest
-	34, // 36: identity.IdentityService.IssueEnrollmentInvite:input_type -> identity.IssueEnrollmentInviteRequest
-	36, // 37: identity.IdentityService.IssueRecoveryInvite:input_type -> identity.IssueRecoveryInviteRequest
-	38, // 38: identity.IdentityService.IssueAuthChallenge:input_type -> identity.IssueAuthChallengeRequest
-	40, // 39: identity.IdentityService.AwaitChallenge:input_type -> identity.AwaitChallengeRequest
-	3,  // 40: identity.IdentityService.CreateUser:output_type -> identity.CreateUserResponse
-	5,  // 41: identity.IdentityService.BulkCreateUsers:output_type -> identity.BulkCreateUsersFrame
-	9,  // 42: identity.IdentityService.GetUser:output_type -> identity.GetUserResponse
-	11, // 43: identity.IdentityService.ExportUsers:output_type -> identity.ExportUsersResponse
-	13, // 44: identity.IdentityService.UpdateUserStatus:output_type -> identity.UpdateUserStatusResponse
-	15, // 45: identity.IdentityService.DeleteUser:output_type -> identity.DeleteUserResponse
-	17, // 46: identity.IdentityService.UnlockUserRequestLimits:output_type -> identity.UnlockUserRequestLimitsResponse
-	19, // 47: identity.IdentityService.ListDevicesForUser:output_type -> identity.ListDevicesForUserResponse
-	21, // 48: identity.IdentityService.RevokeDevice:output_type -> identity.RevokeDeviceResponse
-	23, // 49: identity.IdentityService.BanDevice:output_type -> identity.BanDeviceResponse
-	25, // 50: identity.IdentityService.UnbanDevice:output_type -> identity.UnbanDeviceResponse
-	27, // 51: identity.IdentityService.ListActiveChallenges:output_type -> identity.ListActiveChallengesResponse
-	31, // 52: identity.IdentityService.IssueUserTotpEnrollment:output_type -> identity.IssueUserTotpEnrollmentResponse
-	33, // 53: identity.IdentityService.VerifyUserTotp:output_type -> identity.VerifyUserTotpResponse
-	35, // 54: identity.IdentityService.IssueEnrollmentInvite:output_type -> identity.IssueEnrollmentInviteResponse
-	37, // 55: identity.IdentityService.IssueRecoveryInvite:output_type -> identity.IssueRecoveryInviteResponse
-	39, // 56: identity.IdentityService.IssueAuthChallenge:output_type -> identity.IssueAuthChallengeResponse
-	41, // 57: identity.IdentityService.AwaitChallenge:output_type -> identity.AwaitChallengeFrame
-	40, // [40:58] is the sub-list for method output_type
-	22, // [22:40] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	49, // 14: identity.IssueAuthChallengeRequest.location_constraint:type_name -> identity.LocationConstraint
+	52, // 15: identity.IssueAuthChallengeRequest.min_strength:type_name -> identity.AuthStrength
+	2,  // 16: identity.IssueAuthChallengeRequest.answer_mode:type_name -> identity.AnswerMode
+	2,  // 17: identity.IssueAuthChallengeResponse.answer_mode:type_name -> identity.AnswerMode
+	41, // 18: identity.IssueAuthChallengeResponse.offline_targets:type_name -> identity.OfflineTarget
+	42, // 19: identity.OfflineTarget.device:type_name -> identity.OfflineTargetDevice
+	50, // 20: identity.OfflineTargetDevice.platform:type_name -> identity.DevicePlatform
+	48, // 21: identity.AwaitChallengeFrame.status:type_name -> identity.AuthChallengeStatus
+	53, // 22: identity.AwaitChallengeFrame.location_result:type_name -> identity.LocationResult
+	54, // 23: identity.AwaitChallengeFrame.decline_reason:type_name -> identity.DeclineReason
+	55, // 24: identity.AwaitChallengeFrame.expression:type_name -> identity.AuthChallengeExpression
+	56, // 25: identity.AwaitChallengeFrame.verification_failure:type_name -> identity.VerificationFailure
+	52, // 26: identity.AwaitChallengeFrame.auth_strength:type_name -> identity.AuthStrength
+	48, // 27: identity.SubmitOfflineAnswerResponse.status:type_name -> identity.AuthChallengeStatus
+	3,  // 28: identity.IdentityService.CreateUser:input_type -> identity.CreateUserRequest
+	5,  // 29: identity.IdentityService.BulkCreateUsers:input_type -> identity.BulkCreateUsersRequest
+	9,  // 30: identity.IdentityService.GetUser:input_type -> identity.GetUserRequest
+	11, // 31: identity.IdentityService.ExportUsers:input_type -> identity.ExportUsersRequest
+	13, // 32: identity.IdentityService.UpdateUserStatus:input_type -> identity.UpdateUserStatusRequest
+	15, // 33: identity.IdentityService.DeleteUser:input_type -> identity.DeleteUserRequest
+	17, // 34: identity.IdentityService.UnlockUserRequestLimits:input_type -> identity.UnlockUserRequestLimitsRequest
+	19, // 35: identity.IdentityService.ListDevicesForUser:input_type -> identity.ListDevicesForUserRequest
+	21, // 36: identity.IdentityService.RevokeDevice:input_type -> identity.RevokeDeviceRequest
+	23, // 37: identity.IdentityService.BanDevice:input_type -> identity.BanDeviceRequest
+	25, // 38: identity.IdentityService.UnbanDevice:input_type -> identity.UnbanDeviceRequest
+	27, // 39: identity.IdentityService.ListActiveChallenges:input_type -> identity.ListActiveChallengesRequest
+	31, // 40: identity.IdentityService.IssueUserTotpEnrollment:input_type -> identity.IssueUserTotpEnrollmentRequest
+	33, // 41: identity.IdentityService.VerifyUserTotp:input_type -> identity.VerifyUserTotpRequest
+	35, // 42: identity.IdentityService.IssueEnrollmentInvite:input_type -> identity.IssueEnrollmentInviteRequest
+	37, // 43: identity.IdentityService.IssueRecoveryInvite:input_type -> identity.IssueRecoveryInviteRequest
+	39, // 44: identity.IdentityService.IssueAuthChallenge:input_type -> identity.IssueAuthChallengeRequest
+	43, // 45: identity.IdentityService.AwaitChallenge:input_type -> identity.AwaitChallengeRequest
+	45, // 46: identity.IdentityService.SubmitOfflineAnswer:input_type -> identity.SubmitOfflineAnswerRequest
+	4,  // 47: identity.IdentityService.CreateUser:output_type -> identity.CreateUserResponse
+	6,  // 48: identity.IdentityService.BulkCreateUsers:output_type -> identity.BulkCreateUsersFrame
+	10, // 49: identity.IdentityService.GetUser:output_type -> identity.GetUserResponse
+	12, // 50: identity.IdentityService.ExportUsers:output_type -> identity.ExportUsersResponse
+	14, // 51: identity.IdentityService.UpdateUserStatus:output_type -> identity.UpdateUserStatusResponse
+	16, // 52: identity.IdentityService.DeleteUser:output_type -> identity.DeleteUserResponse
+	18, // 53: identity.IdentityService.UnlockUserRequestLimits:output_type -> identity.UnlockUserRequestLimitsResponse
+	20, // 54: identity.IdentityService.ListDevicesForUser:output_type -> identity.ListDevicesForUserResponse
+	22, // 55: identity.IdentityService.RevokeDevice:output_type -> identity.RevokeDeviceResponse
+	24, // 56: identity.IdentityService.BanDevice:output_type -> identity.BanDeviceResponse
+	26, // 57: identity.IdentityService.UnbanDevice:output_type -> identity.UnbanDeviceResponse
+	28, // 58: identity.IdentityService.ListActiveChallenges:output_type -> identity.ListActiveChallengesResponse
+	32, // 59: identity.IdentityService.IssueUserTotpEnrollment:output_type -> identity.IssueUserTotpEnrollmentResponse
+	34, // 60: identity.IdentityService.VerifyUserTotp:output_type -> identity.VerifyUserTotpResponse
+	36, // 61: identity.IdentityService.IssueEnrollmentInvite:output_type -> identity.IssueEnrollmentInviteResponse
+	38, // 62: identity.IdentityService.IssueRecoveryInvite:output_type -> identity.IssueRecoveryInviteResponse
+	40, // 63: identity.IdentityService.IssueAuthChallenge:output_type -> identity.IssueAuthChallengeResponse
+	44, // 64: identity.IdentityService.AwaitChallenge:output_type -> identity.AwaitChallengeFrame
+	46, // 65: identity.IdentityService.SubmitOfflineAnswer:output_type -> identity.SubmitOfflineAnswerResponse
+	47, // [47:66] is the sub-list for method output_type
+	28, // [28:47] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_protos_identity_identity_service_proto_init() }
@@ -2733,13 +3097,17 @@ func file_protos_identity_identity_service_proto_init() {
 		(*BulkCreateUsersFrame_Chunk)(nil),
 		(*BulkCreateUsersFrame_Summary)(nil),
 	}
+	file_protos_identity_identity_service_proto_msgTypes[42].OneofWrappers = []any{
+		(*SubmitOfflineAnswerRequest_Code)(nil),
+		(*SubmitOfflineAnswerRequest_CounterQr)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protos_identity_identity_service_proto_rawDesc), len(file_protos_identity_identity_service_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   40,
+			NumEnums:      3,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -6,11 +6,15 @@ import (
 	"time"
 )
 
-// Formatting these result types with fmt, or recording one as a slog value
-// of its own, redacts bearer secrets as lengths. Field access and
-// encoding/json retain the original values so QR payloads can be delivered
-// to the application interface; a slog handler that encodes a containing
-// struct, slice or map with encoding/json therefore records them in full.
+// Formatting these types with fmt, or recording one as a slog value of its
+// own, redacts bearer secrets, and the answer of an offline challenge, as
+// lengths. Field access and encoding/json retain the original values so QR
+// payloads can be delivered to the application interface. The redaction
+// has two limits. A slog handler that encodes a containing struct, slice or
+// map with encoding/json records the values in full. fmt prints a value
+// held in an unexported field of a struct that it prints without calling
+// the value's String or Format method, and so prints its fields in full: a
+// byte slice as a list of numbers under %v, and as text under %s.
 
 func redacted(n int) string { return fmt.Sprintf("<redacted %d bytes>", n) }
 
@@ -68,5 +72,24 @@ func (e TOTPEnrollment) LogValue() slog.Value {
 		slog.String("qr_code_png_base64", redacted(len(e.QRCodePNGBase64))),
 		slog.String("totp_url", redacted(len(e.TOTPURL))),
 		slog.String("secret_base32", redacted(len(e.SecretBase32))),
+	)
+}
+
+// String shows the request with its code and answer text redacted.
+func (r SubmitOfflineAnswerRequest) String() string {
+	return fmt.Sprintf("SubmitOfflineAnswerRequest{ChallengeID: %s, DeviceID: %s, Code: %s, AnswerText: %s}",
+		r.ChallengeID, r.DeviceID, redacted(len(r.Code)), redacted(len(r.AnswerText)))
+}
+
+// Format prints String for every verb, so no verb reaches the raw fields.
+func (r SubmitOfflineAnswerRequest) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(r.String())) }
+
+// LogValue is what slog records for the request.
+func (r SubmitOfflineAnswerRequest) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("challenge_id", r.ChallengeID),
+		slog.String("device_id", r.DeviceID),
+		slog.String("code", redacted(len(r.Code))),
+		slog.String("answer_text", redacted(len(r.AnswerText))),
 	)
 }

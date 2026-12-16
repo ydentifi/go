@@ -7,6 +7,7 @@ package ydentifi
 import (
 	"context"
 	"errors"
+	"iter"
 	"reflect"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	identitypb "github.com/ydentifi/go/internal/ydfi-proto-go/identity"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
 )
 
@@ -39,7 +41,7 @@ func wantConfigErr(t *testing.T, what string, c *Client, err error) {
 	}
 }
 
-// SDK-005: an address, a certificate and a key are required. Each missing
+// An address, a certificate and a key are required. Each missing
 // one is refused by New, which returns no client and so opens no
 // connection.
 func TestSDK005_MissingRequiredMaterial(t *testing.T) {
@@ -68,7 +70,7 @@ func TestSDK005_MissingRequiredMaterial(t *testing.T) {
 	}
 }
 
-// SDK-006: half a pair is refused: a certificate file without a key file,
+// Half a pair is refused: a certificate file without a key file,
 // and a certificate as bytes without a key.
 func TestSDK006_HalfAPair(t *testing.T) {
 	isolateFromEnv(t)
@@ -85,7 +87,7 @@ func TestSDK006_HalfAPair(t *testing.T) {
 	}
 }
 
-// SDK-009: material that does not parse is refused by New.
+// Material that does not parse is refused by New.
 func TestSDK009_MaterialThatDoesNotParse(t *testing.T) {
 	isolateFromEnv(t)
 	m := newTLSMaterial(t)
@@ -105,7 +107,7 @@ func TestSDK009_MaterialThatDoesNotParse(t *testing.T) {
 	}
 }
 
-// SDK-017: an address option given as the empty string is refused, though
+// An address option given as the empty string is refused, though
 // YDFI_SERVER_ADDR names a server: an empty option is a mistake, not a
 // request for the environment's address.
 func TestSDK017_AnEmptyAddressOptionIsRefused(t *testing.T) {
@@ -119,7 +121,7 @@ func TestSDK017_AnEmptyAddressOptionIsRefused(t *testing.T) {
 	}
 }
 
-// SDK-010: a bare host with no port, which the address rule admits, builds
+// A bare host with no port, which the address rule admits, builds
 // a client whose verification name is the host. No call is made.
 func TestSDK010_ABareHostWithNoPort(t *testing.T) {
 	isolateFromEnv(t)
@@ -136,7 +138,7 @@ func TestSDK010_ABareHostWithNoPort(t *testing.T) {
 	}
 }
 
-// SDK-011: an address that is not a bare host and port is refused.
+// An address that is not a bare host and port is refused.
 func TestSDK011_AnAddressThatIsNotABareHostAndPort(t *testing.T) {
 	isolateFromEnv(t)
 	certPEM, keyPEM := validPair(t, "rp")
@@ -148,7 +150,7 @@ func TestSDK011_AnAddressThatIsNotABareHostAndPort(t *testing.T) {
 	}
 }
 
-// SDK-012: an address with no host is refused, with a verification name
+// An address with no host is refused, with a verification name
 // and without one.
 func TestSDK012_NoHost(t *testing.T) {
 	isolateFromEnv(t)
@@ -159,7 +161,7 @@ func TestSDK012_NoHost(t *testing.T) {
 	}
 }
 
-// SDK-013: the ports 1 and 65535 are accepted; 0, 65536 and abc are
+// The ports 1 and 65535 are accepted; 0, 65536 and abc are
 // refused, with a verification name and without one.
 func TestSDK013_ThePortsBounds(t *testing.T) {
 	isolateFromEnv(t)
@@ -181,7 +183,27 @@ func TestSDK013_ThePortsBounds(t *testing.T) {
 	}
 }
 
-// SDK-043: Close called by 8 goroutines at once, then once more, returns
+// The address is resolved through DNS: the client's target has the dns
+// scheme, so unix:443 names the host unix and the port 443, never a local
+// socket. New does not connect, so no name is resolved.
+func TestSDK016_TheAddressIsResolvedThroughDNS(t *testing.T) {
+	isolateFromEnv(t)
+	certPEM, keyPEM := validPair(t, "rp")
+	c, err := New(WithServerAddr("unix:443"), WithCert(certPEM, keyPEM), WithCA(certPEM))
+	if err != nil {
+		t.Fatalf("New: %v; want a client", err)
+	}
+	defer func() {
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if got := c.conn.CanonicalTarget(); got != "dns:///unix:443" {
+		t.Fatalf("the target is %q; want dns:///unix:443", got)
+	}
+}
+
+// Close called by 8 goroutines at once, then once more, returns
 // the same result every time. The client has made no connection, so no
 // server is needed.
 func TestSDK043_ClosingAnIdleClientFromManyCallers(t *testing.T) {
@@ -209,11 +231,175 @@ func TestSDK043_ClosingAnIdleClientFromManyCallers(t *testing.T) {
 	}
 }
 
-// SDK-061: a TTL that the uint32 field ttl_seconds cannot carry, below
+// elements reads seq to its end and returns the number of elements it
+// yielded and the error of the first.
+func elements[V any](seq iter.Seq2[V, error]) (n int, first error) {
+	for _, err := range seq {
+		if n++; n == 1 {
+			first = err
+		}
+	}
+	return n, first
+}
+
+// Close ends every call in flight at once with ErrCanceled, unary calls and
+// the three streams alike, and a call made after Close ends in the same way
+// at once, a stream with that error as the only element of its sequence.
+// The calls take grpc-go's own path to a client that connects nowhere, so
+// each waits for a connection until its context ends or the client is
+// closed. Interceptors of the caller's report each call as it starts.
+func TestCloseEndsCallsInFlightAtOnce(t *testing.T) {
+	opened := make(chan string, 4)
+	c := newTestClient(t,
+		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+			opened <- method
+			return invoker(ctx, method, req, reply, cc, opts...)
+		}),
+		grpc.WithStreamInterceptor(func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, streamer grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+			opened <- method
+			return streamer(ctx, desc, cc, method, opts...)
+		}))
+	ctx := context.Background()
+	const user = "00000000000000000000000000000000000000000000000000000000000000ff"
+	calls := map[string]func() (int, error){
+		"GetUser":         func() (int, error) { _, err := c.GetUser(ctx, user); return 1, err },
+		"AwaitChallenge":  func() (int, error) { return elements(c.AwaitChallenge(ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV")) },
+		"BulkCreateUsers": func() (int, error) { return elements(c.BulkCreateUsers(ctx, 1, "key")) },
+		"ExportUsers":     func() (int, error) { return elements(c.ExportUsers(ctx, "")) },
+	}
+	type result struct {
+		call string
+		n    int
+		err  error
+	}
+	results := make(chan result, len(calls))
+	for call, run := range calls {
+		go func() {
+			n, err := run()
+			results <- result{call, n, err}
+		}()
+	}
+	for range calls {
+		<-opened
+	}
+	deadline := time.After(localSlack)
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range calls {
+		select {
+		case r := <-results:
+			if r.n != 1 || !errors.Is(r.err, ErrCanceled) {
+				t.Errorf("%s in flight: %d element(s), the first %v; want ErrCanceled alone", r.call, r.n, r.err)
+			}
+		case <-deadline:
+			t.Fatalf("a call in flight was still open %v after Close began", localSlack)
+		}
+	}
+	for call, run := range calls {
+		start := time.Now()
+		n, err := run()
+		if took := time.Since(start); n != 1 || !errors.Is(err, ErrCanceled) || took > localSlack {
+			t.Errorf("%s after Close: %d element(s), the first %v, after %v; want ErrCanceled alone within %v", call, n, err, took, localSlack)
+		}
+	}
+}
+
+// TestEndOnCloseEndsTheCallAtClose holds the unary interceptor: the call it
+// passes on runs under a context that Close cancels. The call goes to
+// grpc-go's own invoker on a client whose connection never opens, so it
+// waits until that context ends. ClientConn.Invoke runs the client's
+// interceptors again, which ends the call the same way.
+func TestEndOnCloseEndsTheCallAtClose(t *testing.T) {
+	c := newTestClient(t)
+	contexts := make(chan context.Context, 1)
+	ended := make(chan error, 1)
+	go func() {
+		ended <- c.endOnClose(context.Background(), identitypb.IdentityService_GetUser_FullMethodName,
+			&identitypb.GetUserRequest{OpaqueId: "u"}, &identitypb.GetUserResponse{}, c.conn,
+			func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, opts ...grpc.CallOption) error {
+				contexts <- ctx
+				return cc.Invoke(ctx, method, req, reply, opts...)
+			})
+	}()
+	call := <-contexts
+	if err := call.Err(); err != nil {
+		t.Fatalf("the call's context before Close: %v; want it open", err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-call.Done():
+		if !errors.Is(call.Err(), context.Canceled) {
+			t.Fatalf("the call's context at Close: %v; want it cancelled", call.Err())
+		}
+	case <-time.After(localSlack):
+		t.Fatalf("the call's context was still open %v after Close", localSlack)
+	}
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Fatal("the call ended without an error at Close")
+		}
+	case <-time.After(localSlack):
+		t.Fatalf("the call was still open %v after Close", localSlack)
+	}
+}
+
+// The context of a call is derived from the caller's, with the caller's
+// deadline and values, and Close cancels it: the context of a call in
+// flight at once, and the context of a call made after Close from its start.
+// TestCloseEndsCallsInFlightAtOnce holds what Close does to a call through
+// grpc-go.
+func TestCallContextIsTheCallersAndEndsOnClose(t *testing.T) {
+	isolateFromEnv(t)
+	certPEM, keyPEM := validPair(t, "rp")
+	c, err := New(WithServerAddr(closedAddr), WithCert(certPEM, keyPEM), WithCA(certPEM))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type key struct{}
+	caller, cancel := context.WithTimeout(context.WithValue(context.Background(), key{}, "caller"), time.Hour)
+	defer cancel()
+	callerDeadline, _ := caller.Deadline()
+	inFlight, release := c.callContext(caller)
+	defer release()
+	if deadline, ok := inFlight.Deadline(); !ok || !deadline.Equal(callerDeadline) || inFlight.Value(key{}) != "caller" {
+		t.Fatalf("the call's context has the deadline %v (%v) and the value %v; want the caller's", deadline, ok, inFlight.Value(key{}))
+	}
+	if err := inFlight.Err(); err != nil {
+		t.Fatalf("the context of a call before Close: %v; want it open", err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-inFlight.Done():
+		if !errors.Is(inFlight.Err(), context.Canceled) {
+			t.Fatalf("a call in flight at Close: %v; want its context cancelled", inFlight.Err())
+		}
+	case <-time.After(localSlack):
+		t.Fatalf("a call in flight was still open %v after Close", localSlack)
+	}
+
+	after, releaseAfter := c.callContext(context.Background())
+	defer releaseAfter()
+	select {
+	case <-after.Done():
+		if !errors.Is(after.Err(), context.Canceled) {
+			t.Fatalf("a call after Close: %v; want its context cancelled", after.Err())
+		}
+	case <-time.After(localSlack):
+		t.Fatalf("a call after Close was still open after %v", localSlack)
+	}
+}
+
+// A TTL that the uint32 field ttl_seconds cannot carry, below
 // zero or of 2^32 seconds or more, is refused at once by each method that
-// takes one, before any request is sent. The client's address names a
-// closed port, so an attempt to send would end with ErrUnavailable; the
-// connection stays idle throughout.
+// takes one, before any request is sent. The client connects nowhere, so
+// an attempt to send would wait for a connection; the connection stays idle
+// throughout.
 func TestSDK061_ATTLTheWireTypeCannotHold(t *testing.T) {
 	c := newTestClient(t)
 	ctx := context.Background()
@@ -253,7 +439,7 @@ func TestSDK061_ATTLTheWireTypeCannotHold(t *testing.T) {
 	}
 }
 
-// SDK-061: the other number fields cannot hold such a value in Go. The
+// The other number fields cannot hold such a value in Go. The
 // count and the match code are uint32 in the SDK's own signatures, as the
 // request fields are on the wire, so the compiler refuses a negative or a
 // 33-bit value. The TTL is a time.Duration, checked by the case above.
@@ -281,7 +467,7 @@ func TestSDK061_TheOtherNumbersAreUnsigned32Bit(t *testing.T) {
 	}
 }
 
-// SDK-071: every value of every enum prints its protocol name without the
+// Every value of every enum prints its protocol name without the
 // enum's prefix, as the other SDKs print it, and a value with no name, the
 // one past the last among them, prints UNKNOWN_<n>. The names are read
 // from the generated protocol code. KeyAlgorithm is not part of this SDK's
@@ -304,6 +490,7 @@ func TestSDK071_EnumNames(t *testing.T) {
 		{"LOCATION_ACCURACY_", identitypb.LocationAccuracy_name, func(v int32) string { return LocationAccuracy(v).String() }},
 		{"LOCATION_ENFORCEMENT_", identitypb.LocationEnforcement_name, func(v int32) string { return LocationEnforcement(v).String() }},
 		{"ERROR_REASON_", identitypb.ErrorReason_name, func(v int32) string { return ErrorReason(v).String() }},
+		{"ANSWER_MODE_", identitypb.AnswerMode_name, func(v int32) string { return AnswerMode(v).String() }},
 	} {
 		last := int32(0)
 		for v := range e.names {

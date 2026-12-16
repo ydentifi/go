@@ -936,10 +936,12 @@ func (*SubscribeAccountDevicesRequest) Descriptor() ([]byte, []int) {
 }
 
 type SubscribeAccountDevicesFrame struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Devices       []*AccountDevice       `protobuf:"bytes,1,rep,name=devices,proto3" json:"devices,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Devices           []*AccountDevice       `protobuf:"bytes,1,rep,name=devices,proto3" json:"devices,omitempty"`
+	QrVerificationKey []byte                 `protobuf:"bytes,2,opt,name=qr_verification_key,json=qrVerificationKey,proto3" json:"qr_verification_key,omitempty"`
+	OpaqueId          string                 `protobuf:"bytes,3,opt,name=opaque_id,json=opaqueId,proto3" json:"opaque_id,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SubscribeAccountDevicesFrame) Reset() {
@@ -977,6 +979,20 @@ func (x *SubscribeAccountDevicesFrame) GetDevices() []*AccountDevice {
 		return x.Devices
 	}
 	return nil
+}
+
+func (x *SubscribeAccountDevicesFrame) GetQrVerificationKey() []byte {
+	if x != nil {
+		return x.QrVerificationKey
+	}
+	return nil
+}
+
+func (x *SubscribeAccountDevicesFrame) GetOpaqueId() string {
+	if x != nil {
+		return x.OpaqueId
+	}
+	return ""
 }
 
 type AccountDevice struct {
@@ -1234,9 +1250,11 @@ const file_protos_identity_device_gateway_service_proto_rawDesc = "" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12A\n" +
 	"\x1bcodes_refused_until_unix_ms\x18\x03 \x01(\x03H\x00R\x17codesRefusedUntilUnixMs\x88\x01\x01B\x1e\n" +
 	"\x1c_codes_refused_until_unix_ms\" \n" +
-	"\x1eSubscribeAccountDevicesRequest\"Q\n" +
+	"\x1eSubscribeAccountDevicesRequest\"\x9e\x01\n" +
 	"\x1cSubscribeAccountDevicesFrame\x121\n" +
-	"\adevices\x18\x01 \x03(\v2\x17.identity.AccountDeviceR\adevices\"\xe0\x02\n" +
+	"\adevices\x18\x01 \x03(\v2\x17.identity.AccountDeviceR\adevices\x12.\n" +
+	"\x13qr_verification_key\x18\x02 \x01(\fR\x11qrVerificationKey\x12\x1b\n" +
+	"\topaque_id\x18\x03 \x01(\tR\bopaqueId\"\xe0\x02\n" +
 	"\rAccountDevice\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x124\n" +
 	"\bplatform\x18\x02 \x01(\x0e2\x18.identity.DevicePlatformR\bplatform\x12.\n" +

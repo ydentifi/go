@@ -1,11 +1,15 @@
 package ydentifi_test
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"os"
 	"slices"
+	"strings"
 	"time"
 
 	ydentifi "github.com/ydentifi/go"
@@ -20,9 +24,9 @@ const opaqueID = "8b2c4f1e9d7a6b5c3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c
 // YDFI_TLS_CA_PATH from the environment.
 func ExampleNew() {
 	client, err := ydentifi.New(
-		ydentifi.WithServerAddr("auth.acme.example:443"),
-		ydentifi.WithCertFiles("/etc/acme/ydentifi.crt", "/etc/acme/ydentifi.key"),
-		ydentifi.WithCAFile("/etc/acme/ydentifi-ca.crt"),
+		ydentifi.WithServerAddr("auth.example.com:443"),
+		ydentifi.WithCertFiles("/etc/ydentifi/rp.crt", "/etc/ydentifi/rp.key"),
+		ydentifi.WithCAFile("/etc/ydentifi/ca.pem"),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -201,6 +205,7 @@ func ExampleClient_RevokeDevice() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	// deviceID stands for a device ID ListDevicesForUser returned for the user.
 	const deviceID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 	if err := client.RevokeDevice(ctx, opaqueID, deviceID); err != nil {
 		log.Fatal(err)
@@ -222,6 +227,7 @@ func ExampleClient_BanDevice() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	// deviceID stands for a device ID ListDevicesForUser returned for the user.
 	const deviceID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 	n, err := client.BanDevice(ctx, opaqueID, deviceID, "reported stolen")
 	if err != nil {
@@ -243,6 +249,7 @@ func ExampleClient_UnbanDevice() {
 	// The phone is named by one of the user's devices.
 	err = client.UnbanDevice(ctx, ydentifi.UnbanDeviceRequest{
 		OpaqueID: opaqueID,
+		// DeviceID stands for a device ID ListDevicesForUser returned for the user.
 		DeviceID: "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
 	})
 	if err != nil {
@@ -252,7 +259,9 @@ func ExampleClient_UnbanDevice() {
 	// After DeleteUser no device remains, and the phone is named by its
 	// permanent ID.
 	err = client.UnbanDevice(ctx, ydentifi.UnbanDeviceRequest{
-		OpaqueID:    opaqueID,
+		OpaqueID: opaqueID,
+		// PermanentID stands for the permanent ID ListDevicesForUser returned
+		// for the phone.
 		PermanentID: "A1B2C3D4-E5F6-4711-8899-AABBCCDDEEFF",
 	})
 	if err != nil {
@@ -281,7 +290,6 @@ func ExampleClient_IssueAuthChallenge() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// QREncoded is rendered unchanged as a QR code.
 	fmt.Println("challenge issued:", ch.ChallengeID)
 }
 
@@ -335,6 +343,58 @@ func ExampleClient_AwaitChallenge() {
 	}
 }
 
+func ExampleClient_SubmitOfflineAnswer() {
+	client, err := ydentifi.New()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
+
+	issueCtx, cancelIssue := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelIssue()
+
+	ch, err := client.IssueAuthChallenge(issueCtx, ydentifi.IssueAuthChallengeRequest{
+		OpaqueID:    opaqueID,
+		Context:     []byte("Withdrawal of 200 EUR at terminal 4"),
+		MinStrength: ydentifi.AuthStrengthBiometric,
+		AnswerMode:  ydentifi.AnswerModeOffline,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	// An offline challenge has at least one target; with two or more, the
+	// user picks the phone. The terminal shows the chosen target's
+	// QREncoded as a QR code, and keeps the challenge and the target with
+	// the terminal's own session.
+	target := ch.OfflineTargets[0]
+	fmt.Println(target.QREncoded)
+
+	// The code the user typed at the terminal, as the phone showed it.
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		log.Fatal(err)
+	}
+
+	// The submission has a deadline of its own, counted from the moment the
+	// answer is entered, however long the user took to bring it.
+	submitCtx, cancelSubmit := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelSubmit()
+	status, err := client.SubmitOfflineAnswer(submitCtx, ydentifi.SubmitOfflineAnswerRequest{
+		ChallengeID: ch.ChallengeID,
+		DeviceID:    target.DeviceID,
+		Code:        strings.TrimSpace(line),
+	})
+	if errors.Is(err, ydentifi.ErrMalformedOfflineAnswer) {
+		// The answer's form was refused before anything was sent. The
+		// challenge is still open, and the user enters the answer again.
+		return
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("approved:", status == ydentifi.ChallengeStatusApproved)
+}
+
 func ExampleClient_ListActiveChallenges() {
 	client, err := ydentifi.New()
 	if err != nil {
@@ -382,6 +442,7 @@ func ExampleClient_VerifyUserTOTP() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	// "123456" stands for the TOTP code the user typed.
 	valid, err := client.VerifyUserTOTP(ctx, opaqueID, "123456")
 	if errors.Is(err, ydentifi.ErrTOTPLocked) {
 		fmt.Println("TOTP codes are locked until the secret is replaced")
@@ -427,12 +488,14 @@ func ExampleClient_IssueEnrollmentInvite_deviceLimitReached() {
 	defer cancel()
 
 	// chosen is the device the authenticated user selected from the list.
+	// It stands for a device ID ListDevicesForUser returned for the user.
 	const chosen = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 	req := ydentifi.IssueEnrollmentInviteRequest{OpaqueID: opaqueID}
 
 	invite, err := client.IssueEnrollmentInvite(ctx, req)
 	if errors.Is(err, ydentifi.ErrDeviceLimitReached) {
-		devices, err := client.ListDevicesForUser(ctx, opaqueID)
+		var devices []*ydentifi.Device
+		devices, err = client.ListDevicesForUser(ctx, opaqueID)
 		if err != nil {
 			log.Fatal(err)
 		}

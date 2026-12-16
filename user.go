@@ -34,7 +34,7 @@ func (c *Client) BulkCreateUsers(ctx context.Context, count uint32, idempotencyK
 			yield("", err)
 			return
 		}
-		ctx, cancel := context.WithCancel(ctx)
+		ctx, cancel := c.callContext(ctx)
 		defer cancel()
 		stream, err := c.svc.BulkCreateUsers(ctx, &identitypb.BulkCreateUsersRequest{
 			Count:          count,
@@ -86,7 +86,7 @@ func (c *Client) ExportUsers(ctx context.Context, startAfterID string) iter.Seq2
 			yield(nil, err)
 			return
 		}
-		ctx, cancel := context.WithCancel(ctx)
+		ctx, cancel := c.callContext(ctx)
 		defer cancel()
 		stream, err := c.svc.ExportUsers(ctx, &identitypb.ExportUsersRequest{StartAfterUserId: startAfterID})
 		if err != nil {

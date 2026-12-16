@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// SDK-072: formatting and logging a bearer-secret result print each secret
+// Formatting and logging a bearer-secret result print each secret
 // field as its length only.
 func TestSDK072_SecretsArePrintedAsTheirLengths(t *testing.T) {
 	token, payload, seed := randomBytes(t, 32), randomBytes(t, 96), randomBytes(t, 20)
@@ -73,6 +73,36 @@ func TestSDK072_SecretsArePrintedAsTheirLengths(t *testing.T) {
 				if slice, ok := sixteenFrom(out, s); ok {
 					t.Fatalf("%s: a rendering carries a secret (%q): %s", name, slice, out)
 				}
+			}
+		}
+	}
+}
+
+// An offline answer's request prints its code and its answer text as their
+// lengths only; its challenge and device are printed.
+func TestAnOfflineAnswersRequestIsPrintedWithoutItsAnswer(t *testing.T) {
+	const challenge = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	code, text := "48151623", "YOA:"+strings.Repeat("W50", 40)
+	for _, req := range []SubmitOfflineAnswerRequest{
+		{ChallengeID: challenge, DeviceID: "d", Code: code},
+		{ChallengeID: challenge, DeviceID: "d", AnswerText: text},
+	} {
+		var buf bytes.Buffer
+		slog.New(slog.NewTextHandler(&buf, nil)).Info("submitted", "request", req)
+		slog.New(slog.NewJSONHandler(&buf, nil)).Info("submitted", slog.Any("request", &req))
+		log.New(&buf, "", 0).Printf("submitted %v", req)
+		renderings := []string{buf.String()}
+		for _, x := range []any{req, &req, struct{ Request any }{req}} {
+			for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
+				renderings = append(renderings, fmt.Sprintf(verb, x))
+			}
+		}
+		for _, out := range renderings {
+			if strings.Contains(out, code) || strings.Contains(out, "W50W50") {
+				t.Fatalf("a rendering carries the answer: %s", out)
+			}
+			if !strings.Contains(out, challenge) || !strings.Contains(out, "redacted") {
+				t.Fatalf("a rendering does not show the challenge and the answer's length: %s", out)
 			}
 		}
 	}

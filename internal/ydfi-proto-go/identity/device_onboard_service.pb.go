@@ -138,6 +138,7 @@ type CompleteEnrollmentRequest struct {
 	PqcPubkey           []byte                 `protobuf:"bytes,9,opt,name=pqc_pubkey,json=pqcPubkey,proto3" json:"pqc_pubkey,omitempty"`
 	DeviceCapabilities  uint32                 `protobuf:"varint,10,opt,name=device_capabilities,json=deviceCapabilities,proto3" json:"device_capabilities,omitempty"`
 	DeviceModel         string                 `protobuf:"bytes,11,opt,name=device_model,json=deviceModel,proto3" json:"device_model,omitempty"`
+	OfflinePublicKey    []byte                 `protobuf:"bytes,12,opt,name=offline_public_key,json=offlinePublicKey,proto3" json:"offline_public_key,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -249,6 +250,13 @@ func (x *CompleteEnrollmentRequest) GetDeviceModel() string {
 	return ""
 }
 
+func (x *CompleteEnrollmentRequest) GetOfflinePublicKey() []byte {
+	if x != nil {
+		return x.OfflinePublicKey
+	}
+	return nil
+}
+
 type CompleteEnrollmentResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RpDisplayName string                 `protobuf:"bytes,1,opt,name=rp_display_name,json=rpDisplayName,proto3" json:"rp_display_name,omitempty"`
@@ -319,7 +327,7 @@ const file_protos_identity_device_onboard_service_proto_rawDesc = "" +
 	"\x17BeginEnrollmentResponse\x12+\n" +
 	"\x11attestation_nonce\x18\x01 \x01(\fR\x10attestationNonce\x12\x13\n" +
 	"\x05rp_id\x18\x02 \x01(\tR\x04rpId\x120\n" +
-	"\x14deployment_spki_pins\x18\x03 \x03(\tR\x12deploymentSpkiPins\"\xde\x03\n" +
+	"\x14deployment_spki_pins\x18\x03 \x03(\tR\x12deploymentSpkiPins\"\x8c\x04\n" +
 	"\x19CompleteEnrollmentRequest\x12!\n" +
 	"\finvite_token\x18\x01 \x01(\fR\vinviteToken\x12!\n" +
 	"\fpermanent_id\x18\x02 \x01(\tR\vpermanentId\x121\n" +
@@ -334,7 +342,8 @@ const file_protos_identity_device_onboard_service_proto_rawDesc = "" +
 	"pqc_pubkey\x18\t \x01(\fR\tpqcPubkey\x12/\n" +
 	"\x13device_capabilities\x18\n" +
 	" \x01(\rR\x12deviceCapabilities\x12!\n" +
-	"\fdevice_model\x18\v \x01(\tR\vdeviceModel\"\x85\x01\n" +
+	"\fdevice_model\x18\v \x01(\tR\vdeviceModel\x12,\n" +
+	"\x12offline_public_key\x18\f \x01(\fR\x10offlinePublicKey\"\x85\x01\n" +
 	"\x1aCompleteEnrollmentResponse\x12&\n" +
 	"\x0frp_display_name\x18\x01 \x01(\tR\rrpDisplayName\x12\x13\n" +
 	"\x05rp_id\x18\x02 \x01(\tR\x04rpId\x12*\n" +

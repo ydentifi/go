@@ -9,8 +9,10 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +22,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/resolver"
 )
 
 // isolateFromEnv clears every variable New reads, so a test sees only the
@@ -73,13 +76,21 @@ func validPair(t *testing.T, cn string) (certPEM, keyPEM []byte) {
 	return selfSigned(t, cn, time.Now().Add(-time.Minute), time.Now().Add(time.Hour))
 }
 
-// newTestClient builds a client for an address nothing listens on; New does
-// not connect.
-func newTestClient(t *testing.T, opts ...Option) *Client {
+// newTestClient builds a client that connects nowhere. Its address is an IP
+// address, so no name is resolved, and its dialer opens no socket: it waits
+// until its context ends, so a call that needs the connection waits until
+// the call's own context ends or the client is closed. The dial options
+// given are installed before the dialer.
+func newTestClient(t *testing.T, dialOpts ...grpc.DialOption) *Client {
 	t.Helper()
 	isolateFromEnv(t)
 	certPEM, keyPEM := validPair(t, "rp")
-	c, err := New(append([]Option{WithServerAddr(closedAddr), WithCert(certPEM, keyPEM), WithCA(certPEM)}, opts...)...)
+	dialer := grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	c, err := New(WithServerAddr("192.0.2.1:443"), WithServerName("server.example"), WithCert(certPEM, keyPEM), WithCA(certPEM),
+		WithDialOptions(append(dialOpts, dialer)...))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -170,7 +181,7 @@ func TestNewReadsTheEnvironmentForWhatTheOptionsLeaveUnset(t *testing.T) {
 	}
 }
 
-// SDK-007: the same material given twice is refused. A certificate or a CA
+// The same material given twice is refused. A certificate or a CA
 // bundle given both as files and as PEM is refused before any file is read,
 // whatever the order of the options. One option given twice is not an
 // error: the last value given is used.
@@ -216,14 +227,139 @@ func TestSDK007_SameMaterialTwice(t *testing.T) {
 	})
 }
 
-// New refuses dial options gRPC cannot build a connection with.
+// New refuses dial options gRPC cannot build a connection with, and
+// returns no client.
 func TestNewRefusesUnusableDialOptions(t *testing.T) {
 	isolateFromEnv(t)
 	certPEM, keyPEM := validPair(t, "rp")
-	_, err := New(WithServerAddr("auth.example.com:443"), WithCert(certPEM, keyPEM), WithCA(certPEM),
+	c, err := New(WithServerAddr("auth.example.com:443"), WithCert(certPEM, keyPEM), WithCA(certPEM),
 		WithDialOptions(grpc.WithDefaultServiceConfig("not a service config")))
-	if !errors.Is(err, ErrConfiguration) {
-		t.Fatalf("New: %v; want ErrConfiguration", err)
+	if c != nil || !errors.Is(err, ErrConfiguration) {
+		t.Fatalf("New: client built %v, %v; want ErrConfiguration and no client", c != nil, err)
+	}
+}
+
+// The :authority of every call is the verification name, with an IPv6
+// address in brackets.
+func TestAuthorityIsTheVerificationName(t *testing.T) {
+	for name, want := range map[string]string{
+		"auth.example.com":  "auth.example.com",
+		"Auth.Example.COM.": "Auth.Example.COM.",
+		"127.0.0.1":         "127.0.0.1",
+		"::1":               "[::1]",
+		"[::1]":             "[::1]",
+		"2001:db8::1":       "[2001:db8::1]",
+		"::ffff:127.0.0.1":  "[::ffff:127.0.0.1]",
+	} {
+		if got := authority(name); got != want {
+			t.Errorf("authority(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// authorityRecorder is a resolver of the dns scheme that records the
+// authority of the connection it is built for. It resolves no name, so the
+// connection never has an address to connect to.
+type authorityRecorder struct{ authority chan string }
+
+func (r *authorityRecorder) Scheme() string { return "dns" }
+
+func (r *authorityRecorder) Build(_ resolver.Target, _ resolver.ClientConn, opts resolver.BuildOptions) (resolver.Resolver, error) {
+	select {
+	case r.authority <- opts.Authority:
+	default:
+	}
+	return r, nil
+}
+
+func (r *authorityRecorder) ResolveNow(resolver.ResolveNowOptions) {}
+
+func (r *authorityRecorder) Close() {}
+
+// The connection that New builds has the verification name as its
+// authority, with an IPv6 address in brackets.
+func TestTheConnectionsAuthorityIsTheVerificationName(t *testing.T) {
+	isolateFromEnv(t)
+	certPEM, keyPEM := validPair(t, "rp")
+	for _, tc := range []struct{ addr, name, want string }{
+		{"Auth.Example.com:443", "", "auth.example.com"},
+		{"[2001:db8::1]:443", "2001:db8::1", "[2001:db8::1]"},
+		{"192.0.2.1:443", "::1", "[::1]"},
+		{"192.0.2.1:443", "[::1]", "[::1]"},
+	} {
+		r := &authorityRecorder{authority: make(chan string, 1)}
+		c, err := New(WithServerAddr(tc.addr), WithServerName(tc.name), WithCert(certPEM, keyPEM), WithCA(certPEM),
+			WithDialOptions(grpc.WithResolvers(r)))
+		if err != nil {
+			t.Fatalf("%s, name %q: New: %v", tc.addr, tc.name, err)
+		}
+		c.conn.Connect()
+		select {
+		case got := <-r.authority:
+			if got != tc.want {
+				t.Errorf("%s, name %q: the authority is %q; want %q", tc.addr, tc.name, got, tc.want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s, name %q: no resolver was built within 5s", tc.addr, tc.name)
+		}
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// The verification name given is checked after the address and before any
+// file is read; a name derived from the address's host is not checked.
+func TestNewChecksTheServerNameInItsPlace(t *testing.T) {
+	isolateFromEnv(t)
+	for _, c := range []struct {
+		what, addr, name, env, names string
+	}{
+		{"an address that is refused", "::1:443", "auth.example.com:443", "", "server address"},
+		{"an IP address without a name", "127.0.0.1:443", "", "", "a server name is required"},
+		{"a name with a port", "auth.example.com:443", "auth.example.com:443", "", `server name "auth.example.com:443"`},
+		{"an IPv6 name with a port", "[::1]:443", "[::1]:443", "", `server name "[::1]:443"`},
+		{"YDFI_SERVER_NAME with a space", "auth.example.com:443", "", "auth example.com", `server name "auth example.com"`},
+		{"a name that ends in a line feed", "auth.example.com:443", "auth.example.com\n", "", `server name "auth.example.com\n"`},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Setenv("YDFI_SERVER_NAME", c.env)
+			client, err := New(WithServerAddr(c.addr), WithServerName(c.name), WithCertFiles("/nonexistent/rp.pem", "/nonexistent/rp.key"))
+			wantConfigErr(t, c.what, client, err)
+			if !strings.Contains(err.Error(), c.names) || strings.Contains(err.Error(), "rp.pem") {
+				t.Fatalf("%q; want it to name %q and no file", err, c.names)
+			}
+		})
+	}
+	if name, err := verificationName("Auth_Example.COM:443", ""); err != nil || name != "auth_example.com" {
+		t.Fatalf("a host that is not a DNS name, without a verification name: %q, %v; want auth_example.com", name, err)
+	}
+}
+
+// A user agent with a character outside U+0020 to U+007E is
+// refused, after the CA bundle is read and parsed; any other is accepted.
+func TestNewRefusesAUserAgentOutsideVisibleASCII(t *testing.T) {
+	isolateFromEnv(t)
+	certPEM, keyPEM := validPair(t, "rp")
+	for _, ua := range []string{"acme\nportal", "acme\rportal", "acme\tportal", "acme\x00", "acme\x1f", "acme\x7f", "acmé/1", "acme/1\n", "\xff"} {
+		c, err := New(WithServerAddr(closedAddr), WithCert(certPEM, keyPEM), WithCA(certPEM), WithUserAgent(ua))
+		wantConfigErr(t, fmt.Sprintf("user agent %q", ua), c, err)
+		if !strings.Contains(err.Error(), "user agent") {
+			t.Errorf("user agent %q: %q does not name the user agent", ua, err)
+		}
+	}
+	c, err := New(WithServerAddr(closedAddr), WithCert(certPEM, keyPEM), WithUserAgent("acme\nportal"))
+	if c != nil || !errors.Is(err, ErrConfiguration) || !strings.Contains(err.Error(), "CA bundle is required") {
+		t.Fatalf("a refused user agent and no CA bundle: %v; want the CA bundle named first", err)
+	}
+	for _, ua := range []string{"", " ", "~", "acme-portal/2.1 (+https://example.com; x=1)"} {
+		c, err := New(WithServerAddr(closedAddr), WithCert(certPEM, keyPEM), WithCA(certPEM), WithUserAgent(ua))
+		if err != nil {
+			t.Fatalf("user agent %q: %v; want a client", ua, err)
+		}
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -253,10 +389,12 @@ func TestNewWithEveryOption(t *testing.T) {
 	}
 }
 
-// SDK-060: a string argument that is not valid UTF-8 is refused at once,
-// before any request is sent, by every method that takes one. The client's
-// address names a closed port, so an attempt to send would end with
-// ErrUnavailable; the connection stays idle throughout.
+// A string argument that is not valid UTF-8 is refused at once,
+// before any request is sent, by every method that takes one; the code and
+// the answer text of SubmitOfflineAnswer are an answer of the wrong form, and
+// match ErrMalformedOfflineAnswer as well. The client connects nowhere,
+// so an attempt to send would wait for a connection; the connection stays
+// idle throughout.
 func TestSDK060_TextThatCannotBeEncoded(t *testing.T) {
 	c := newTestClient(t)
 	ctx := context.Background()
@@ -297,6 +435,22 @@ func TestSDK060_TextThatCannotBeEncoded(t *testing.T) {
 			_, err := c.IssueAuthChallenge(ctx, IssueAuthChallengeRequest{OpaqueID: user, ChallengeID: bad})
 			return err
 		},
+		"SubmitOfflineAnswer ChallengeID": func() error {
+			_, err := c.SubmitOfflineAnswer(ctx, SubmitOfflineAnswerRequest{ChallengeID: bad, DeviceID: device, Code: "12345678"})
+			return err
+		},
+		"SubmitOfflineAnswer DeviceID": func() error {
+			_, err := c.SubmitOfflineAnswer(ctx, SubmitOfflineAnswerRequest{DeviceID: bad, Code: "12345678"})
+			return err
+		},
+		"SubmitOfflineAnswer Code": func() error {
+			_, err := c.SubmitOfflineAnswer(ctx, SubmitOfflineAnswerRequest{DeviceID: device, Code: bad})
+			return err
+		},
+		"SubmitOfflineAnswer AnswerText": func() error {
+			_, err := c.SubmitOfflineAnswer(ctx, SubmitOfflineAnswerRequest{DeviceID: device, AnswerText: bad})
+			return err
+		},
 		"AwaitChallenge": func() error {
 			for _, err := range c.AwaitChallenge(ctx, bad) {
 				return err
@@ -324,6 +478,10 @@ func TestSDK060_TextThatCannotBeEncoded(t *testing.T) {
 		if !errors.Is(err, ErrInvalidArgument) || errors.As(err, &se) || !strings.Contains(err.Error(), "not valid UTF-8") {
 			t.Errorf("%s: %v; want the local UTF-8 refusal, which carries no reason and no field", name, err)
 		}
+		answer := name == "SubmitOfflineAnswer Code" || name == "SubmitOfflineAnswer AnswerText"
+		if errors.Is(err, ErrMalformedOfflineAnswer) != answer {
+			t.Errorf("%s: %v; want ErrMalformedOfflineAnswer for the code and the answer text alone", name, err)
+		}
 		if took > localSlack {
 			t.Errorf("%s: refused after %v; want at once, within %v", name, took, localSlack)
 		}
@@ -347,7 +505,8 @@ func (w *warnings) Handle(_ context.Context, r slog.Record) error {
 }
 
 // The TLS hook presents each valid pair the files hold, and keeps the
-// certificate in use, with a warning, for a pair it cannot use.
+// certificate in use, with a warning, for a pair it cannot use. The warning
+// names the files by their base names only.
 func TestClientCertificateReadsTheFilesAtEachHandshake(t *testing.T) {
 	isolateFromEnv(t)
 	dir := t.TempDir()
@@ -400,7 +559,7 @@ func TestClientCertificateReadsTheFilesAtEachHandshake(t *testing.T) {
 		if got := presented(); got != "rp-b" {
 			t.Errorf("%s: presented %q, want rp-b", tc.name, got)
 		}
-		if len(log.lines) != 1 || !strings.HasPrefix(log.lines[0], "WARN certificate files not used") || !strings.Contains(log.lines[0], tc.logged) {
+		if len(log.lines) != 1 || !strings.HasPrefix(log.lines[0], "WARN certificate files not used") || !strings.Contains(log.lines[0], tc.logged) || strings.Contains(log.lines[0], dir) {
 			t.Errorf("%s: logged %q", tc.name, log.lines)
 		}
 	}
@@ -414,6 +573,85 @@ func TestClientCertificateReadsTheFilesAtEachHandshake(t *testing.T) {
 	}
 	if len(log.lines) != 1 || !strings.Contains(log.lines[0], "read rp.key") || strings.Contains(log.lines[0], dir) {
 		t.Errorf("without a key file: logged %q", log.lines)
+	}
+}
+
+// issuedChain returns a certificate named cn and valid now, followed by the
+// CA certificate that issued it, valid from caNotBefore to caNotAfter, as one
+// PEM chain, and the key of the first.
+func issuedChain(t *testing.T, cn string, caNotBefore, caNotAfter time.Time) (chainPEM, keyPEM []byte) {
+	t.Helper()
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caTmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn + "-ca"},
+		NotBefore: caNotBefore, NotAfter: caNotAfter, KeyUsage: x509.KeyUsageCertSign,
+		BasicConstraintsValid: true, IsCA: true}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: cn},
+		NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chainPEM = append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})...)
+	return chainPEM, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8})
+}
+
+// A renewed chain is checked by the dates of its leaf, the first
+// certificate, and not by those of the CA certificate that follows it.
+func TestClientCertificateChecksTheDatesOfTheLeaf(t *testing.T) {
+	isolateFromEnv(t)
+	dir := t.TempDir()
+	certA, keyA := validPair(t, "rp-a")
+	certFile, keyFile := writePair(t, dir, certA, keyA)
+	log := &warnings{}
+	c, err := New(WithServerAddr("auth.example.com:443"), WithCertFiles(certFile, keyFile), WithCAFile(certFile), WithLogger(slog.New(log)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	now := time.Now()
+	for _, tc := range []struct {
+		leaf                    string
+		caNotBefore, caNotAfter time.Time
+	}{
+		{"rp-b", now.Add(time.Hour), now.Add(2 * time.Hour)},
+		{"rp-c", now.Add(-2 * time.Hour), now.Add(-time.Hour)},
+	} {
+		log.lines = nil
+		chain, key := issuedChain(t, tc.leaf, tc.caNotBefore, tc.caNotAfter)
+		writePair(t, dir, chain, key)
+		cert, err := c.clientCertificate(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cert.Leaf.Subject.CommonName; got != tc.leaf || len(cert.Certificate) != 2 || len(log.lines) != 0 {
+			t.Errorf("a CA certificate valid from %v to %v: presented %q, a chain of %d, logged %q; want %s, a chain of 2 and no warning",
+				tc.caNotBefore, tc.caNotAfter, got, len(cert.Certificate), log.lines, tc.leaf)
+		}
 	}
 }
 
@@ -445,7 +683,7 @@ func TestClientCertificateReadsARenewedPairWithItsLeafUnparsed(t *testing.T) {
 	}
 }
 
-// SDK-009: the certificate files are parsed at construction, and a key
+// The certificate files are parsed at construction, and a key
 // that is not the certificate's is refused there.
 func TestSDK009_CertificateFilesThatDoNotParse(t *testing.T) {
 	isolateFromEnv(t)

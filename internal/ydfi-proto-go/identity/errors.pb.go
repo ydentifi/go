@@ -41,6 +41,8 @@ const (
 	ErrorReason_AUTH_STRENGTH_REQUIRED           ErrorReason = 46
 	ErrorReason_AUTH_STRENGTH_INSUFFICIENT       ErrorReason = 47
 	ErrorReason_CHALLENGE_TOO_SOON               ErrorReason = 48
+	ErrorReason_ANSWER_MODE_MISMATCH             ErrorReason = 49
+	ErrorReason_NO_OFFLINE_DEVICE_FOR_USER       ErrorReason = 50
 	ErrorReason_TOTP_NOT_ENROLLED                ErrorReason = 60
 	ErrorReason_TOTP_SECRET_KEY_UNAVAILABLE      ErrorReason = 61
 	ErrorReason_TOTP_LOCKED                      ErrorReason = 62
@@ -82,6 +84,8 @@ var (
 		46:  "AUTH_STRENGTH_REQUIRED",
 		47:  "AUTH_STRENGTH_INSUFFICIENT",
 		48:  "CHALLENGE_TOO_SOON",
+		49:  "ANSWER_MODE_MISMATCH",
+		50:  "NO_OFFLINE_DEVICE_FOR_USER",
 		60:  "TOTP_NOT_ENROLLED",
 		61:  "TOTP_SECRET_KEY_UNAVAILABLE",
 		62:  "TOTP_LOCKED",
@@ -120,6 +124,8 @@ var (
 		"AUTH_STRENGTH_REQUIRED":           46,
 		"AUTH_STRENGTH_INSUFFICIENT":       47,
 		"CHALLENGE_TOO_SOON":               48,
+		"ANSWER_MODE_MISMATCH":             49,
+		"NO_OFFLINE_DEVICE_FOR_USER":       50,
 		"TOTP_NOT_ENROLLED":                60,
 		"TOTP_SECRET_KEY_UNAVAILABLE":      61,
 		"TOTP_LOCKED":                      62,
@@ -255,7 +261,7 @@ const file_protos_identity_errors_proto_rawDesc = "" +
 	"\btrace_id\x18\x02 \x01(\tR\atraceId\x12\x14\n" +
 	"\x05field\x18\x03 \x01(\tR\x05field\x12\x18\n" +
 	"\asubject\x18\x04 \x01(\tR\asubject\x124\n" +
-	"\x17auto_expires_at_unix_ms\x18\x05 \x01(\x03R\x13autoExpiresAtUnixMs*\xa4\a\n" +
+	"\x17auto_expires_at_unix_ms\x18\x05 \x01(\x03R\x13autoExpiresAtUnixMs*\xde\a\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eUSER_NOT_FOUND\x10\x01\x12\x17\n" +
@@ -273,7 +279,9 @@ const file_protos_identity_errors_proto_rawDesc = "" +
 	"\x10DEVICE_INCAPABLE\x10-\x12\x1a\n" +
 	"\x16AUTH_STRENGTH_REQUIRED\x10.\x12\x1e\n" +
 	"\x1aAUTH_STRENGTH_INSUFFICIENT\x10/\x12\x16\n" +
-	"\x12CHALLENGE_TOO_SOON\x100\x12\x15\n" +
+	"\x12CHALLENGE_TOO_SOON\x100\x12\x18\n" +
+	"\x14ANSWER_MODE_MISMATCH\x101\x12\x1e\n" +
+	"\x1aNO_OFFLINE_DEVICE_FOR_USER\x102\x12\x15\n" +
 	"\x11TOTP_NOT_ENROLLED\x10<\x12\x1f\n" +
 	"\x1bTOTP_SECRET_KEY_UNAVAILABLE\x10=\x12\x0f\n" +
 	"\vTOTP_LOCKED\x10>\x12\x1d\n" +

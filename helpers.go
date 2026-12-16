@@ -8,14 +8,17 @@ import (
 )
 
 // times parses the RFC 3339 times of one answer of the server and keeps
-// the first that does not parse.
+// the first that cannot be read.
 type times struct{ err error }
 
-// parse returns the time s holds; an empty string is the zero time. A
-// string that does not parse is recorded as an error wrapping
-// ErrMalformedResponse, and the zero time is returned.
+// parse returns the time s holds, in a field the server always sets. An
+// empty string, or a string that does not parse, is recorded as an error
+// wrapping ErrMalformedResponse, and the zero time is returned.
 func (ts *times) parse(field, s string) time.Time {
 	if s == "" {
+		if ts.err == nil {
+			ts.err = fmt.Errorf("%w: %s: empty", ErrMalformedResponse, field)
+		}
 		return time.Time{}
 	}
 	t, err := time.Parse(time.RFC3339Nano, s)
@@ -25,14 +28,24 @@ func (ts *times) parse(field, s string) time.Time {
 	return t
 }
 
+// parseOptional returns the time s holds, in a field the server may leave
+// empty: an empty string is the zero time. A string that does not parse is
+// recorded as parse records it.
+func (ts *times) parseOptional(field, s string) time.Time {
+	if s == "" {
+		return time.Time{}
+	}
+	return ts.parse(field, s)
+}
+
 func convertUser(u *identitypb.GetUserResponse) (*User, error) {
 	var ts times
 	out := &User{
 		OpaqueID:            u.OpaqueId,
 		Status:              UserStatus(u.Status),
 		CreatedAt:           ts.parse("created_at", u.CreatedAt),
-		LastAuthenticatedAt: ts.parse("last_authenticated_at", u.LastAuthenticatedAt),
-		LastActivityAt:      ts.parse("last_activity_at", u.LastActivityAt),
+		LastAuthenticatedAt: ts.parseOptional("last_authenticated_at", u.LastAuthenticatedAt),
+		LastActivityAt:      ts.parseOptional("last_activity_at", u.LastActivityAt),
 		TOTPLocked:          u.TotpLocked,
 	}
 	if ts.err != nil {
@@ -49,7 +62,7 @@ func convertDevice(d *identitypb.DeviceSummary) (*Device, error) {
 		Platform:            DevicePlatform(d.Platform),
 		Status:              DeviceStatus(d.Status),
 		CreatedAt:           ts.parse("created_at", d.CreatedAt),
-		LastAuthenticatedAt: ts.parse("last_authenticated_at", d.LastAuthenticatedAt),
+		LastAuthenticatedAt: ts.parseOptional("last_authenticated_at", d.LastAuthenticatedAt),
 		Name:                d.Name,
 		Model:               d.DeviceModel,
 	}
@@ -90,7 +103,7 @@ func convertActiveChallenge(s *identitypb.ActiveChallengeSummary) (*ActiveChalle
 		Context:     s.Context,
 		IssuedAt:    ts.parse("issued_at", s.IssuedAt),
 		ExpiresAt:   ts.parse("expires_at", s.ExpiresAt),
-		DeliveredAt: ts.parse("delivered_at", s.DeliveredAt),
+		DeliveredAt: ts.parseOptional("delivered_at", s.DeliveredAt),
 	}
 	if lc := s.LocationConstraint; lc != nil {
 		a.LocationConstraint = &LocationConstraint{
@@ -106,15 +119,41 @@ func convertActiveChallenge(s *identitypb.ActiveChallengeSummary) (*ActiveChalle
 	return a, nil
 }
 
-func convertChallenge(r *identitypb.IssueAuthChallengeResponse) (*Challenge, error) {
+// convertChallenge converts the answer to a request of the answer mode
+// asked. An answer of another mode, one of AnswerModeOffline with no target,
+// and a target whose symbol is not the text of a request symbol are refused
+// with an error wrapping ErrMalformedResponse.
+func convertChallenge(r *identitypb.IssueAuthChallengeResponse, asked AnswerMode) (*Challenge, error) {
+	if got := AnswerMode(r.AnswerMode); got != asked {
+		return nil, fmt.Errorf("%w: answer_mode: the server issued a challenge of answer mode %v for a request of answer mode %v",
+			ErrMalformedResponse, got, asked)
+	}
 	var ts times
 	out := &Challenge{
 		ChallengeID: r.ChallengeId,
-		QREncoded:   r.QrEncoded,
 		ExpiresAt:   ts.parse("expires_at", r.ExpiresAt),
+		AnswerMode:  AnswerMode(r.AnswerMode),
 	}
 	if ts.err != nil {
 		return nil, ts.err
+	}
+	if out.AnswerMode == AnswerModeOffline && len(r.OfflineTargets) == 0 {
+		return nil, fmt.Errorf("%w: offline_targets: the server issued a challenge of answer mode %v with no target",
+			ErrMalformedResponse, AnswerModeOffline)
+	}
+	for i, t := range r.OfflineTargets {
+		if !isRequestText(t.QrEncoded) {
+			return nil, fmt.Errorf("%w: offline_targets.%d.qr_encoded: not %q followed by Base45 characters",
+				ErrMalformedResponse, i, offlineRequestPrefix)
+		}
+		d := t.GetDevice()
+		out.OfflineTargets = append(out.OfflineTargets, OfflineTarget{
+			DeviceID:  d.GetDeviceId(),
+			Name:      d.GetName(),
+			Model:     d.GetDeviceModel(),
+			Platform:  DevicePlatform(d.GetPlatform()),
+			QREncoded: t.QrEncoded,
+		})
 	}
 	return out, nil
 }

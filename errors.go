@@ -34,23 +34,33 @@ var (
 	// ErrPermissionDenied reports that the relying party is disabled.
 	ErrPermissionDenied = errors.New("ydentifi: permission denied")
 
-	// ErrResourceExhausted reports a spent per-user limit
-	// (RATE_LIMIT_EXCEEDED), the relying party's user cap
-	// (MAX_USERS_REACHED) or a challenge issued too soon after the last
-	// (CHALLENGE_TOO_SOON).
+	// ErrResourceExhausted reports that a limit refused the request, for
+	// example a spent per-user limit (RATE_LIMIT_EXCEEDED), the relying
+	// party's user cap (MAX_USERS_REACHED) or a challenge issued too soon
+	// after the last (CHALLENGE_TOO_SOON).
 	ErrResourceExhausted = errors.New("ydentifi: resource exhausted")
 
-	// ErrUnavailable reports that the server could not be reached, that the
-	// TLS handshake failed, or that the deployment exceeds its licence
-	// (LICENSE_USER_CAP_REACHED).
+	// ErrUnavailable reports that the call could not be served, for example
+	// because the server could not be reached, the TLS handshake failed, or
+	// the deployment exceeds its license (LICENSE_USER_CAP_REACHED).
 	ErrUnavailable = errors.New("ydentifi: server unavailable")
 
 	// ErrInvalidArgument reports a request that the server refused as
 	// invalid, with StatusError.Field naming the field. It also matches the
 	// error a method returns, before any request is sent, for a string
-	// argument that is not valid UTF-8 or for a TTL below zero or of 2^32
-	// seconds or more; that error is not a *StatusError.
+	// argument that is not valid UTF-8, for a TTL below zero or of 2^32
+	// seconds or more, and for an offline answer of the wrong form
+	// (ErrMalformedOfflineAnswer); that error is not a *StatusError.
 	ErrInvalidArgument = errors.New("ydentifi: invalid argument")
+
+	// ErrMalformedOfflineAnswer reports an offline answer of the wrong form,
+	// which SubmitOfflineAnswer refuses before any request is sent: a code
+	// that is not 8 ASCII digits, an answer text that is not "YOA:" and 120
+	// Base45 characters decoding to 80 bytes, or both forms set. It wraps
+	// ErrInvalidArgument, so that the error matches both; it is not a
+	// *StatusError, and a *StatusError never matches it. The challenge is
+	// left as it was, and the answer may be entered again.
+	ErrMalformedOfflineAnswer = fmt.Errorf("ydentifi: malformed offline answer: %w", ErrInvalidArgument)
 
 	// ErrInternal reports a failure of the server. StatusError.TraceID
 	// allows the deployment's operators to find the call in the server's
@@ -70,6 +80,11 @@ var (
 	// after Close. A *StatusError with this code also matches
 	// context.Canceled.
 	ErrCanceled = errors.New("ydentifi: canceled")
+
+	// ErrUnimplemented reports a call that the server does not implement,
+	// as a server that does not offer offline approval answers
+	// SubmitOfflineAnswer.
+	ErrUnimplemented = errors.New("ydentifi: unimplemented")
 
 	// ErrFailedPrecondition reports a user or deployment state that does
 	// not allow the call. StatusError.Reason names the state.
@@ -100,14 +115,17 @@ var (
 	ErrConfiguration = errors.New("ydentifi: configuration")
 
 	// ErrMalformedResponse reports an answer of the server that the client
-	// cannot read, such as a time that is not RFC 3339. It is not a
-	// *StatusError.
+	// cannot read, such as a time that is not RFC 3339, or an issued
+	// challenge that IssueAuthChallenge refuses: one of another answer mode
+	// than the request's, or of AnswerModeOffline with no target or with a
+	// request symbol whose text is not "YOC:" and Base45 characters. It is
+	// not a *StatusError.
 	ErrMalformedResponse = errors.New("ydentifi: malformed response")
 )
 
 // configErr returns an error that wraps ErrConfiguration.
 func configErr(format string, args ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{ErrConfiguration}, args...)...)
+	return fmt.Errorf("%w: %s", ErrConfiguration, fmt.Sprintf(format, args...))
 }
 
 // checkUTF8 returns an error that wraps ErrInvalidArgument when s is not
@@ -152,9 +170,14 @@ type StatusError struct {
 	// Field is the request field that failed validation, or empty.
 	Field string
 
-	// Subject is what the refusal refers to, or empty: the opaque ID on
-	// USER_NOT_FOUND, the device ID on DEVICE_NOT_FOUND, and the limit on
-	// RATE_LIMIT_EXCEEDED and CHALLENGE_TOO_SOON.
+	// Subject is what the refusal refers to, or empty: the opaque ID on a
+	// refusal about the user, such as USER_NOT_FOUND or
+	// NO_OFFLINE_DEVICE_FOR_USER; the device ID on DEVICE_NOT_FOUND; the
+	// challenge ID on CHALLENGE_NOT_FOUND, ANSWER_MODE_MISMATCH and
+	// CHALLENGE_ALREADY_TERMINAL; and the limit on RATE_LIMIT_EXCEEDED and
+	// CHALLENGE_TOO_SOON. Each is the value the call sent, except on the
+	// USER_LOCKED of SubmitOfflineAnswer, which names the opaque ID of the
+	// challenge's user.
 	Subject string
 
 	// AutoExpiresAt is the time from which the refused call is admitted
@@ -217,12 +240,20 @@ func (e *StatusError) Is(target error) bool {
 	return false
 }
 
-// mapErr converts an error of a gRPC call into a *StatusError, with the
-// fields of the first ErrorDetail the status carries.
+// mapErr converts an error of a gRPC call into a *StatusError that keeps
+// the status it was made from.
 func mapErr(err error) error {
 	st := status.Convert(err)
-	se := &StatusError{Code: st.Code(), Message: st.Message(), status: st}
-	for _, d := range st.Details() {
+	se := statusError(st.Code(), st.Message(), st.Details())
+	se.status = st
+	return se
+}
+
+// statusError returns the *StatusError of a status's code, message and
+// details, with the fields of the first ErrorDetail among the details.
+func statusError(code codes.Code, message string, details []any) *StatusError {
+	se := &StatusError{Code: code, Message: message}
+	for _, d := range details {
 		if det, ok := d.(*identitypb.ErrorDetail); ok {
 			se.Reason = ErrorReason(det.Reason)
 			se.TraceID = det.TraceId
@@ -265,6 +296,8 @@ func sentinelForCode(c codes.Code) error {
 		return ErrDeadlineExceeded
 	case codes.Canceled:
 		return ErrCanceled
+	case codes.Unimplemented:
+		return ErrUnimplemented
 	}
 	return nil
 }

@@ -14,13 +14,14 @@ type IssueAuthChallengeRequest struct {
 	// OpaqueID names the user.
 	OpaqueID string
 	// TTL is how long the challenge stays open, from 30 to 300 seconds; it
-	// is sent in whole seconds. Zero selects 60 seconds. A TTL below zero,
-	// or of 2^32 seconds or more, is refused before any request is sent,
-	// with an error that matches ErrInvalidArgument.
+	// is sent in whole seconds. Zero selects 60 seconds, or 120 for
+	// AnswerModeOffline. A TTL below zero, or of 2^32 seconds or more, is
+	// refused before any request is sent, with an error that matches
+	// ErrInvalidArgument.
 	TTL time.Duration
 	// Context is the text the phone shows and the user signs: 16 to 256
-	// bytes of UTF-8 in NFC. The README lists the characters the server
-	// refuses.
+	// bytes of UTF-8 in NFC, and at most 160 bytes for AnswerModeOffline.
+	// The README lists the characters the server refuses.
 	Context []byte
 	// LocationConstraint is an optional geofence; nil sets none.
 	LocationConstraint *LocationConstraint
@@ -35,11 +36,24 @@ type IssueAuthChallengeRequest struct {
 	// ErrAlreadyExists, and a different request with it returns
 	// ErrInvalidArgument. When it is empty, the server creates the ID.
 	ChallengeID string
+	// AnswerMode selects the ceremony. AnswerModeUnspecified, the zero
+	// value, is the online ceremony. AnswerModeOffline issues one request
+	// symbol for each device that can answer offline, returned in
+	// Challenge.OfflineTargets.
+	AnswerMode AnswerMode
 }
 
-// IssueAuthChallenge issues a challenge to the user's phones.
-// Challenge.QREncoded is the challenge's URL, to be rendered unchanged as a
-// QR code.
+// IssueAuthChallenge issues a challenge to the user. In the online ceremony
+// the user's phones receive it; for AnswerModeOffline it is not sent to them,
+// and the result holds a request symbol for each phone that can answer
+// offline.
+//
+// A response whose answer mode differs from req.AnswerMode is refused with
+// an error that matches ErrMalformedResponse. A server that does not offer
+// offline approval answers a request of AnswerModeOffline so: it issues an
+// online challenge, which then runs to its expiry. A response of
+// AnswerModeOffline with no target, or with a target whose QREncoded is not
+// "YOC:" followed by Base45 characters, is refused so as well.
 func (c *Client) IssueAuthChallenge(ctx context.Context, req IssueAuthChallengeRequest) (*Challenge, error) {
 	if err := checkUTF8("OpaqueID", req.OpaqueID); err != nil {
 		return nil, err
@@ -58,6 +72,7 @@ func (c *Client) IssueAuthChallenge(ctx context.Context, req IssueAuthChallengeR
 		MatchCode:   req.MatchCode,
 		MinStrength: identitypb.AuthStrength(req.MinStrength),
 		ChallengeId: req.ChallengeID,
+		AnswerMode:  identitypb.AnswerMode(req.AnswerMode),
 	}
 	if lc := req.LocationConstraint; lc != nil {
 		pb.LocationConstraint = &identitypb.LocationConstraint{
@@ -71,7 +86,7 @@ func (c *Client) IssueAuthChallenge(ctx context.Context, req IssueAuthChallengeR
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return convertChallenge(resp)
+	return convertChallenge(resp, req.AnswerMode)
 }
 
 // AwaitChallenge yields the frames of a challenge's wait stream. The first
@@ -88,7 +103,7 @@ func (c *Client) AwaitChallenge(ctx context.Context, challengeID string) iter.Se
 			yield(nil, err)
 			return
 		}
-		ctx, cancel := context.WithCancel(ctx)
+		ctx, cancel := c.callContext(ctx)
 		defer cancel()
 		stream, err := c.svc.AwaitChallenge(ctx, &identitypb.AwaitChallengeRequest{ChallengeId: challengeID})
 		if err != nil {
@@ -116,8 +131,9 @@ func (c *Client) AwaitChallenge(ctx context.Context, challengeID string) iter.Se
 	}
 }
 
-// IsTerminal reports whether the status ends the challenge: Approved,
-// Denied, Rejected, Expired, Superseded or Dismissed.
+// IsTerminal reports whether the status ends a wait: Approved, Denied,
+// Rejected, Expired or Dismissed, which end the challenge, or Superseded,
+// which ends the wait while the challenge stays open.
 func (s ChallengeStatus) IsTerminal() bool {
 	switch s {
 	case ChallengeStatusApproved,

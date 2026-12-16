@@ -37,9 +37,15 @@ func WithServerAddr(addr string) Option {
 }
 
 // WithServerName sets the name that the server's certificate is verified
-// against, which is also sent as the TLS server name. It is required when
-// the address is an IP address. Without it, the name is the address's host
-// in lower case. It takes precedence over YDFI_SERVER_NAME.
+// against. It is required when the address is an IP address. Without it,
+// the name is the address's host in lower case. It takes precedence over
+// YDFI_SERVER_NAME. New refuses a name, given here or by YDFI_SERVER_NAME,
+// that is not one of: a DNS name of at most 253 octets, of ASCII letters,
+// digits and hyphens, whose last label is not numeric; an IPv4 address in
+// dotted-decimal form; or an IPv6 address without a zone, optionally in
+// brackets. A name with a port is therefore refused. The name is sent as
+// the :authority of every call, an IPv6 address in brackets, and a DNS name
+// is also sent as the TLS server name.
 func WithServerName(name string) Option {
 	return func(c *config) { c.serverName = name }
 }
@@ -80,7 +86,8 @@ func WithCA(caPEM []byte) Option {
 }
 
 // WithUserAgent sets the gRPC User-Agent. The empty string selects the
-// default, "ydentifi-go/" followed by Version.
+// default, "ydentifi-go/" followed by Version. New refuses a user agent
+// that holds a character outside U+0020 to U+007E.
 func WithUserAgent(userAgent string) Option {
 	return func(c *config) { c.userAgent = userAgent }
 }
@@ -93,8 +100,10 @@ func WithKeepalive(params keepalive.ClientParameters) Option {
 }
 
 // WithDialOptions sets additional gRPC dial options. The client's TLS
-// credentials, user agent and keepalive parameters are applied after them
-// and take precedence.
+// credentials, authority, user agent and keepalive parameters are applied
+// after them and take precedence. A service config from name resolution,
+// such as a DNS TXT record, is ignored; a default service config given with
+// grpc.WithDefaultServiceConfig applies, its retry policy included.
 func WithDialOptions(opts ...grpc.DialOption) Option {
 	return func(c *config) { c.dialOptions = opts }
 }

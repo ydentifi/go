@@ -2,13 +2,10 @@
 
 package ydentifi
 
-// The SDK-behaviour cases that need a FIFO or a Unix socket.
+// The SDK-behaviour cases that need a FIFO.
 
 import (
-	"context"
-	"errors"
 	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,7 +53,7 @@ func newReturns(t *testing.T, limit time.Duration, fifos []string, opts ...Optio
 	}
 }
 
-// SDK-008: a certificate, key or CA file that cannot be used is refused by
+// A certificate, key or CA file that cannot be used is refused by
 // New, which names it by its base name only and returns at once on a FIFO.
 func TestSDK008_FilesThatCannotBeUsed(t *testing.T) {
 	isolateFromEnv(t)
@@ -106,7 +103,7 @@ func TestSDK008_FilesThatCannotBeUsed(t *testing.T) {
 	}
 }
 
-// SDK-032: a pair in the files that cannot be used is refused at each TLS
+// A pair in the files that cannot be used is refused at each TLS
 // handshake, and the certificate in use is presented again. Each problem is
 // logged once while it lasts, at Warn, naming the files by their base names
 // only; a problem that returns after a usable pair is logged again. A FIFO
@@ -222,47 +219,5 @@ func TestSDK032_EachProblemIsLoggedOnceWhileItLasts(t *testing.T) {
 		step.write()
 		handshakes(step.what, 3)
 		wantLogged(step.what, from, step.reason)
-	}
-}
-
-// SDK-016: the address is resolved through DNS. unix:443 names the host
-// unix and the port 443, never a local socket: a Unix socket named 443 in
-// the working directory receives no connection, and the call fails with
-// ErrUnavailable.
-func TestSDK016_TheAddressIsResolvedThroughDNS(t *testing.T) {
-	isolateFromEnv(t)
-	t.Chdir(t.TempDir())
-	ln, err := net.Listen("unix", "443")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := ln.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	certPEM, keyPEM := validPair(t, "rp")
-	c, err := New(WithServerAddr("unix:443"), WithCert(certPEM, keyPEM), WithCA(certPEM))
-	if err != nil {
-		t.Fatalf("New: %v; want a client", err)
-	}
-	defer func() {
-		if err := c.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	_, err = c.GetUser(ctx, "00000000000000000000000000000000000000000000000000000000000000ff")
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("GetUser: %v; want ErrUnavailable", err)
-	}
-	if err := ln.(*net.UnixListener).SetDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
-		t.Fatal(err)
-	}
-	if conn, err := ln.Accept(); err == nil {
-		t.Fatalf("the Unix socket named 443 received a connection (close: %v)", conn.Close())
-	} else if !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("Accept: %v", err)
 	}
 }
