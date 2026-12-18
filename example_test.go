@@ -3,6 +3,7 @@ package ydentifi_test
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -161,12 +162,13 @@ func ExampleClient_BulkCreateUsers() {
 	defer cancel()
 
 	// The idempotency key names one batch: the call repeated with the same
-	// key resumes it without creating users twice, and a new batch takes a
-	// new key. An ID may be yielded by more than one call, so the IDs are
-	// kept as a set.
+	// key yields the same users and creates only those still missing, so a
+	// new batch takes a new key, kept until the batch is complete. An ID may
+	// be yielded by more than one call, so the IDs are kept as a set.
+	key := "import-" + rand.Text()
 	const count = 10
 	ids := map[string]bool{}
-	for id, err := range client.BulkCreateUsers(ctx, count, "example-batch-1") {
+	for id, err := range client.BulkCreateUsers(ctx, count, key) {
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -262,7 +264,7 @@ func ExampleClient_UnbanDevice() {
 		OpaqueID: opaqueID,
 		// PermanentID stands for the permanent ID ListDevicesForUser returned
 		// for the phone.
-		PermanentID: "A1B2C3D4-E5F6-4711-8899-AABBCCDDEEFF",
+		PermanentID: "9f2c4e6a8b0d1f3e5a7c9e1b3d5f7a90",
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -359,6 +361,12 @@ func ExampleClient_SubmitOfflineAnswer() {
 		MinStrength: ydentifi.AuthStrengthBiometric,
 		AnswerMode:  ydentifi.AnswerModeOffline,
 	})
+	var se *ydentifi.StatusError
+	if errors.As(err, &se) && se.Reason == ydentifi.ErrorReasonNoOfflineDeviceForUser {
+		// No attempt was spent, and the user is asked by the online ceremony
+		// or by TOTP instead.
+		log.Fatal("no device of the user can answer offline: the user is asked online or by TOTP instead")
+	}
 	if err != nil {
 		log.Fatal(err)
 	}

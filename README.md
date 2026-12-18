@@ -7,8 +7,8 @@
 <p align="center">
   <a href="https://pkg.go.dev/github.com/ydentifi/go"><img src="https://img.shields.io/badge/godoc-reference-1BA1C0?style=flat-square" alt="Go Reference"></a>
   <a href="https://go.dev"><img src="https://img.shields.io/badge/go-1.26.12%2B-1BA1C0?style=flat-square" alt="Go Version"></a>
-  <a href="https://github.com/ydentifi/go/releases"><img src="https://img.shields.io/badge/release-v0.2.0-1BA1C0?style=flat-square" alt="Release"></a>
-  <a href="#security"><img src="https://img.shields.io/badge/security-scanned%2016%20Dec%202026-2EA043?style=flat-square" alt="Security: scanned 16 Dec 2026"></a>
+  <a href="https://github.com/ydentifi/go/releases"><img src="https://img.shields.io/badge/release-v0.2.1-1BA1C0?style=flat-square" alt="Release"></a>
+  <a href="#security"><img src="https://img.shields.io/badge/security-scanned%2017%20Dec%202026-2EA043?style=flat-square" alt="Security: scanned 17 Dec 2026"></a>
   <a href="https://ydentifi.io"><img src="https://img.shields.io/badge/ydentifi-identity%20server-1BA1C0?style=flat-square" alt="Ydentifi"></a>
 </p>
 
@@ -52,11 +52,12 @@ Go 1.26.12 or later is required. The module path ends in `/go`; the package name
 
 ## Before the first call
 
-The client calls a deployment of the Ydentifi server, which is self-hosted. The deployment's operator provides three inputs:
+The client calls a deployment of the Ydentifi server, which is self-hosted. The deployment's operator provides three inputs, and a fourth where it applies:
 
 - **The server's address**: the host and port of its relying-party listener. The server listens on port 50051 unless its configuration sets another; a deployment behind a load balancer may publish another port, such as 443. An address without a port means port 443.
 - **The relying party's certificate and private key**, issued by the deployment's certificate authority.
 - **The deployment's CA bundle**, with which the client verifies the server.
+- **The server's name**, optional: the name the server's certificate is verified against, given with `WithServerName` or `YDFI_SERVER_NAME` when the certificate does not name the host of the address, as when the address is an IP address.
 
 A wrong CA bundle, server name or client certificate fails the TLS handshake, and the call returns an error that matches `ErrUnavailable`. When the address resolves to more than one IP address, the error describes the last address tried, and can read as a network fault, such as `network is unreachable` for an IPv6 address the host cannot reach. The text of every `ErrUnavailable` error that carries no reason therefore ends with a note that the TLS handshake may have failed, whatever the cause: a host name that does not resolve and a refused connection carry the same note. With `GRPC_GO_LOG_SEVERITY_LEVEL=warning` set, gRPC's log names the handshake's failure, such as `x509: certificate signed by unknown authority`.
 
@@ -101,6 +102,8 @@ func main() {
 
 One `Client` is built with `New`, shared by all goroutines, and closed with `Close` when it is no longer needed. `New` does not connect; the first call does.
 
+When the server's certificate does not name the host of the address, as when the address is an IP address, `ydentifi.WithServerName` gives the name the certificate is verified against, as described under [The address](#the-address).
+
 ---
 
 ## Configuration
@@ -116,7 +119,7 @@ One `Client` is built with `New`, shared by all goroutines, and closed with `Clo
 | `YDFI_TLS_KEY_PATH` | `WithCertFiles` or `WithCert` | Its private key (PEM) |
 | `YDFI_TLS_CA_PATH` | `WithCAFile` or `WithCA` | The deployment's CA bundle that verifies the server (PEM) |
 
-The two certificate variables are used only together.
+The two certificate variables are used only together: without a certificate option, one of them set alone is refused, with an error that names the other. `WithCertFiles` with an empty key file is refused in the same way.
 
 **Optional**
 
@@ -271,7 +274,7 @@ The tables under each call list only that call's own errors. Any call can also r
 | `ErrUnauthenticated` | `MTLS_CERT_EXPIRED` | The certificate expired after the connection opened, as described under [Renewing the certificate](#renewing-the-certificate) |
 | `ErrPermissionDenied` | `PERMISSION_DENIED` | The deployment's operator has disabled the relying party |
 | `ErrFailedPrecondition` | `LICENSE_EXPIRED` | The deployment's license expired more than 30 days ago |
-| `ErrFailedPrecondition` | `LICENSE_VIOLATED` | The deployment's license has a policy version this server does not support. Every call is refused until its operator installs a license the server supports |
+| `ErrFailedPrecondition` | `LICENSE_VIOLATED` | The server has no license loaded, or refuses the deployment's license for a reason other than its expiry and its licensed seats, such as a policy version this server does not support. Every call is refused until its operator installs a license the server accepts |
 | `ErrInvalidArgument` | `INVALID_ARGUMENT` | An ID is malformed: an opaque ID that is not 64 lowercase hexadecimal characters, a device ID that is not a UUID (an empty one included), a permanent ID that is over 256 bytes or not printable ASCII, or a challenge ID that is not a ULID. `Field` names it. The `DeviceID` of `SubmitOfflineAnswer` is the exception: it is evaluated as part of the answer, as described there |
 | `ErrAborted` | `SERVER_UNAVAILABLE` | A concurrent call on the same user, device or key held a lock for over 5 seconds. Nothing changed; the call may be repeated |
 | `ErrDeadlineExceeded` | — | The call ran past the deadline of its `ctx`, and the client ended it |
@@ -381,19 +384,19 @@ A `Client` is safe for concurrent use. One client is built per identity server a
 
 ## Security
 
-Scanned on 16 December 2026, against the advisory databases of that day.
+Scanned on 17 December 2026, against the advisory databases of that day.
 
 | Scan | Tool | Result |
 |---|---|---|
 | Vulnerabilities in the code the SDK calls | [govulncheck](https://go.dev/doc/security/vuln/) v1.8.0 · [Go vulnerability database](https://vuln.go.dev) | 🟢 No vulnerabilities found |
 | Vulnerabilities in the dependencies | [govulncheck](https://go.dev/doc/security/vuln/) v1.8.0 · [Go vulnerability database](https://vuln.go.dev) | 🟢 No vulnerabilities found in 6 modules |
-| Licences of the dependencies | [SBOM](https://github.com/ydentifi/go/blob/v0.2.0/security/sbom.cdx.json) | 🟢 6 modules: BSD-3-Clause (4), Apache-2.0 (2) |
+| Licences of the dependencies | [SBOM](https://github.com/ydentifi/go/blob/v0.2.1/security/sbom.cdx.json) | 🟢 6 modules: BSD-3-Clause (4), Apache-2.0 (2) |
 | Secrets in the published files | [betterleaks](https://github.com/betterleaks/betterleaks) v1.9.0 | 🟢 No leaks found |
 | Static analysis | [gosec](https://github.com/securego/gosec) v2.29.0 · [errcheck](https://github.com/kisielk/errcheck) v1.9.0 | 🟢 No issues found |
 
-🟢 Nothing found · 🟡 Found, and does not affect this release: the [VEX](https://github.com/ydentifi/go/blob/v0.2.0/security/vex.openvex.json) states why · 🔴 Found, and affects this release
+🟢 Nothing found · 🟡 Found, and does not affect this release: the [VEX](https://github.com/ydentifi/go/blob/v0.2.1/security/vex.openvex.json) states why · 🔴 Found, and affects this release
 
-Vulnerabilities are to be reported to [security@ydentifi.io](mailto:security@ydentifi.io); for reference, see our [security policy](https://ydentifi.io/legal/security). [SECURITY.md](https://github.com/ydentifi/go/blob/v0.2.0/SECURITY.md) holds the SBOM, the VEX and how to verify this release.
+Vulnerabilities are to be reported to [security@ydentifi.io](mailto:security@ydentifi.io); for reference, see our [security policy](https://ydentifi.io/legal/security). [SECURITY.md](https://github.com/ydentifi/go/blob/v0.2.1/SECURITY.md) holds the SBOM, the VEX and how to verify this release.
 
 ---
 
@@ -1377,7 +1380,7 @@ The fields are described under [StatusError](#statuserror) in Error handling. `E
 ## Version
 
 ```go
-ydentifi.Version // "0.2.0"
+ydentifi.Version // "0.2.1"
 ```
 
 Versions are 0.x: a minor version may change the API.

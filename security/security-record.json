@@ -1,10 +1,10 @@
 {
   "artefact": "github.com/ydentifi/go",
-  "version": "v0.2.0",
-  "digest": "sha256:342ab42aff435e1523901198d464ea1b0383c81ab0eeb78dced924694293e37d",
-  "checked_at_ms": 1797423589710,
-  "advisories_at_ms": 1797423589710,
-  "covered_by": "The signed tag `v0.2.0`",
+  "version": "v0.2.1",
+  "digest": "sha256:afd8bed184dddcce43e95d81e18b481897222c6baaa9fba1907ac2ef1bbeaefa",
+  "checked_at_ms": 1797545635283,
+  "advisories_at_ms": 1797545635283,
+  "covered_by": "The signed tag `v0.2.1`",
   "checks": [
     {
       "name": "Vulnerabilities in the code the SDK calls",

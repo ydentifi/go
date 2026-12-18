@@ -56,7 +56,7 @@ import (
 
 // Version is the semantic version of this SDK release. The client sends it
 // in its default User-Agent.
-const Version = "0.2.0"
+const Version = "0.2.1"
 
 // Client is a client of the Ydentifi relying-party API. It is safe for
 // concurrent use by multiple goroutines and is closed with Close.
@@ -128,9 +128,16 @@ func New(opts ...Option) (*Client, error) {
 		cfg.serverName = os.Getenv("YDFI_SERVER_NAME")
 	}
 	if cfg.certPEM == nil && cfg.certFile == "" {
-		cfg.certFile, cfg.keyFile = os.Getenv("YDFI_TLS_CERT_PATH"), os.Getenv("YDFI_TLS_KEY_PATH")
-		if cfg.certFile == "" || cfg.keyFile == "" {
-			cfg.certFile, cfg.keyFile = "", ""
+		// The two variables are used together or not at all.
+		certFile, keyFile := os.Getenv("YDFI_TLS_CERT_PATH"), os.Getenv("YDFI_TLS_KEY_PATH")
+		cfg.keyFile = ""
+		switch {
+		case certFile != "" && keyFile != "":
+			cfg.certFile, cfg.keyFile = certFile, keyFile
+		case certFile != "":
+			cfg.envHalfPair = "YDFI_TLS_CERT_PATH is set without YDFI_TLS_KEY_PATH"
+		case keyFile != "":
+			cfg.envHalfPair = "YDFI_TLS_KEY_PATH is set without YDFI_TLS_CERT_PATH"
 		}
 	}
 	if cfg.caPEM == nil && cfg.caFile == "" {
@@ -199,6 +206,13 @@ func (c *Client) tlsConfig(cfg *config) (*tls.Config, error) {
 	var err error
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13}
 	switch {
+	case cfg.certFile != "" && cfg.keyFile == "":
+		// The certificate file is read first, so that a file that cannot be
+		// read is reported before the missing key.
+		if _, err := readFile(cfg.certFile); err != nil {
+			return nil, configErr("%v", err)
+		}
+		return nil, configErr("WithCertFiles was given a certificate file without a key file; the two are given together")
 	case cfg.certFile != "":
 		cert, err := readPair(cfg.certFile, cfg.keyFile)
 		if err != nil {
@@ -212,6 +226,8 @@ func (c *Client) tlsConfig(cfg *config) (*tls.Config, error) {
 			return nil, configErr("%v", err)
 		}
 		tlsCfg.Certificates = []tls.Certificate{cert}
+	case cfg.envHalfPair != "":
+		return nil, configErr("a certificate and key are required: %s, and the two are used together", cfg.envHalfPair)
 	default:
 		return nil, configErr("a certificate and key are required (YDFI_TLS_CERT_PATH and YDFI_TLS_KEY_PATH, WithCertFiles or WithCert)")
 	}

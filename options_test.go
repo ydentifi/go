@@ -181,6 +181,42 @@ func TestNewReadsTheEnvironmentForWhatTheOptionsLeaveUnset(t *testing.T) {
 	}
 }
 
+// Half a pair is refused with an error that names what is missing: a
+// certificate file given without a key file, once the certificate file is
+// read, and one certificate variable set without the other.
+func TestHalfAPairNamesTheMissingKey(t *testing.T) {
+	isolateFromEnv(t)
+	certPEM, keyPEM := validPair(t, "rp")
+	certFile, keyFile := writePair(t, t.TempDir(), certPEM, keyPEM)
+	ca, _ := validPair(t, "ca")
+	for _, c := range []struct {
+		name     string
+		opts     []Option
+		env      map[string]string
+		contains string
+	}{
+		{"a certificate file without a key file", []Option{WithCertFiles(certFile, "")}, nil,
+			"WithCertFiles was given a certificate file without a key file; the two are given together"},
+		{"an absent certificate file without a key file", []Option{WithCertFiles(filepath.Join(t.TempDir(), "absent.crt"), "")}, nil,
+			"read absent.crt: no such file or directory"},
+		{"the certificate variable alone", nil, map[string]string{"YDFI_TLS_CERT_PATH": certFile},
+			"a certificate and key are required: YDFI_TLS_CERT_PATH is set without YDFI_TLS_KEY_PATH, and the two are used together"},
+		{"the key variable alone", nil, map[string]string{"YDFI_TLS_KEY_PATH": keyFile},
+			"a certificate and key are required: YDFI_TLS_KEY_PATH is set without YDFI_TLS_CERT_PATH, and the two are used together"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			isolateFromEnv(t)
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			client, err := New(append(c.opts, WithServerAddr("auth.example.com:443"), WithCA(ca))...)
+			if client != nil || !errors.Is(err, ErrConfiguration) || !strings.Contains(err.Error(), c.contains) {
+				t.Fatalf("New: %v; want an error that contains %q", err, c.contains)
+			}
+		})
+	}
+}
+
 // The same material given twice is refused. A certificate or a CA
 // bundle given both as files and as PEM is refused before any file is read,
 // whatever the order of the options. One option given twice is not an

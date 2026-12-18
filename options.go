@@ -20,6 +20,9 @@ type config struct {
 	logger            *slog.Logger
 	keepalive         *keepalive.ClientParameters
 	dialOptions       []grpc.DialOption
+	// envHalfPair names the certificate variable set without the other,
+	// which New then uses neither of.
+	envHalfPair string
 }
 
 // Option configures a Client. Options are applied in order, and a later
